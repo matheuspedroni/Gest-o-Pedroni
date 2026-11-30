@@ -26,7 +26,7 @@
 .dc-num{font-size:.8rem;margin-top:8px;display:flex;justify-content:space-between;color:var(--txt2)}.dc-num b{color:var(--txt)}
 .dc-status{position:absolute;top:14px;right:14px;font-size:.62rem;padding:3px 9px;border-radius:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em}
 .dc-status.ok{background:rgba(63,184,115,.14);color:var(--ok)}.dc-status.wip{background:rgba(224,165,46,.14);color:var(--warn)}
-.dc-fin .dc-ico{background:rgba(63,184,115,.12)}.dc-est .dc-ico{background:rgba(91,155,213,.12)}.dc-orc .dc-ico{background:var(--rebar-dim)}.dc-cfg .dc-ico{background:var(--surf3)}
+.dc-cmp .dc-ico{background:rgba(180,120,255,.14)}.dc-log .dc-ico{background:rgba(240,90,150,.14)}.dc-fin .dc-ico{background:rgba(63,184,115,.12)}.dc-est .dc-ico{background:rgba(91,155,213,.12)}.dc-orc .dc-ico{background:var(--rebar-dim)}.dc-cfg .dc-ico{background:var(--surf3)}
 .dc-wide{grid-column:1/-1;background:linear-gradient(135deg,var(--rebar-dim),var(--surf));border-color:rgba(217,118,66,.3)}
 .dc-wide .dc-ico{background:var(--rebar)}
 .dc-wide .tot{margin:10px 0 0}.dc-wide .tot div{background:rgba(0,0,0,.18)}
@@ -62,7 +62,7 @@ header h1 small{color:var(--mut);font-weight:500;font-size:12px;margin-left:6px}
 .ico{background:none;border:none;color:var(--txt);font-size:20px;cursor:pointer;padding:2px 6px}
 main{padding:14px 14px 20px;max-width:900px;margin:0 auto}
 nav.bottom{position:fixed;bottom:0;left:0;right:0;z-index:40;background:var(--surf);border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom)}
-nav.bottom button{flex:1;background:none;border:none;color:var(--mut);padding:9px 2px 10px;font-size:11px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px}
+nav.bottom button{flex:1;min-width:0;background:none;border:none;color:var(--mut);padding:9px 2px 10px;font-size:11px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px}
 nav.bottom button b{font-size:20px;font-weight:400;line-height:1.1}
 nav.bottom button.on{color:var(--rebar)}
 .tabs{display:flex;gap:4px;margin:0 0 12px;overflow-x:auto}
@@ -190,6 +190,7 @@ body.arrastando{user-select:none;-webkit-user-select:none;overflow-anchor:none}
   <button data-nav="fin" onclick="irPara('fin')"><b>💰</b>Financeiro</button>
   <button data-nav="est" onclick="irPara('est')"><b>📦</b>Estoque</button>
   <button data-nav="orc" onclick="irPara('orc')"><b>📝</b>Orçamentos</button>
+  <button data-nav="cmp" onclick="irPara('cmp')"><b>🛒</b>Compras</button>
   <button data-nav="log" onclick="irPara('log')"><b>🚚</b>Entregas</button>
 </nav>
 <div id="modal"></div>
@@ -207,7 +208,7 @@ body.arrastando{user-select:none;-webkit-user-select:none;overflow-anchor:none}
 // Firebase: mesmo projeto do FROTA e do motor (gestao-de-frota-pedroni),
 // dados no ramo /gestao. Lê do motor: custos/mp/produtos e custos/mo/prodReal.
 // =====================================================================
-const VERSAO = 'v12';
+const VERSAO = 'v14';
 const firebaseConfig = {
   apiKey: "AIzaSyBqX8iLAtPTPHMIIHEBg3sGsDPVdHKq24U",
   authDomain: "gestao-de-frota-pedroni.firebaseapp.com",
@@ -285,7 +286,7 @@ function fmtDc(iso){ if(!iso) return '—'; const [y,m,d]=iso.split('-'); return
 const numOrc = n => String(n||0).padStart(4,'0');
 
 // ---------- dados ----------
-const COLS=['config','clientes','composicoes','precos','orcamentos','estoqueInicio','movs','fin','entregas','cargas','revenda'];
+const COLS=['config','clientes','composicoes','precos','orcamentos','estoqueInicio','movs','fin','entregas','cargas','revenda','compras','fornecedores'];
 const S={}; COLS.forEach(c=>S[c]={});
 const EXT={produtos:null, prodReal:{}};
 
@@ -403,6 +404,15 @@ function finSemana(ini){
 
 // ---------- AJUDAS ("?") ----------
 const AJUDAS={
+ orc_avulso:{t:'Item digitável',c:'<p>Para peças fora do padrão que não vale a pena cadastrar (ex.: uma laje com medida especial). Você escreve a descrição, a quantidade e o preço.</p><p>Sai no PDF normalmente, mas <b>não mexe no estoque</b> (não é um produto cadastrado).</p>'},
+ h_cmp:{t:'Compras',c:'<p>Ordens de compra numeradas para os fornecedores, no mesmo padrão do orçamento: fornecedor, itens, condições, responsável e <b>PDF com a sua logo</b>.</p><p>Quando o material chega, marque <b>Recebida</b>: o app lança a conta <b>a pagar</b> no financeiro e dá entrada no estoque dos produtos de revenda.</p>'},
+ cmp_lista:{t:'Ordens de compra',c:'<p>Todas as ordens, da mais nova para a mais antiga. Busque por nº, fornecedor ou item e filtre por situação (aberta, enviada, recebida, cancelada).</p>'},
+ cmp_forn:{t:'Fornecedores',c:'<p>Cadastro de fornecedores com os mesmos campos da nota fiscal, mais o vendedor/contato. Quem você coloca numa ordem é salvo aqui sozinho.</p>'},
+ oc_nova:{t:'Nova ordem de compra',c:'<p>O número é automático (sequência própria das compras). Preencha fornecedor, itens e condições e toque em <b>Salvar e gerar PDF</b> para mandar ao fornecedor.</p>'},
+ oc_forn:{t:'Fornecedor',c:'<p>Escolha um fornecedor cadastrado ou preencha os campos. Ao salvar, ele vai para o cadastro de fornecedores.</p>'},
+ oc_itens:{t:'Itens da compra',c:'<p><b>+ Item</b>: digite a descrição (cimento, aço, EPI, peça…), unidade, quantidade e preço. Itens que você já comprou aparecem como sugestão e trazem a unidade e o <b>último preço pago</b>.</p><p><b>+ Produto de revenda</b>: itens que entram no estoque (caixas, lajes compradas prontas).</p>'},
+ oc_status:{t:'Situação da ordem',c:'<p><b>Enviada</b>: já mandou ao fornecedor. <b>Recebida</b>: o material chegou — lança o a pagar e a entrada de estoque. <b>Cancelar</b>: desistiu da compra. <b>Duplicar</b>: cria uma nova ordem igual (bom para compras que se repetem).</p>'},
+ oc_receber:{t:'Receber',c:'<p>Confirme a data e, se quiser, lance a conta a pagar (com ou sem nota, em parcelas mensais) — ela aparece no Financeiro com o nº da ordem.</p><p>Produtos de revenda da ordem entram no estoque nesta data.</p>'},
  cli_campos:{t:'Cadastro do cliente',c:'<p>Os campos seguem o bloco <b>Destinatário</b> da nota fiscal: razão social, CNPJ/CPF, inscrição estadual, endereço separado (rua, número, bairro, CEP), município, UF e fone.</p><p>Além disso: código no sistema, celular, e-mail, <b>local da obra</b> (sai no orçamento) e um campo livre de contatos/observação.</p>'},
  orc_resp:{t:'Responsável pelo orçamento',c:'<p>Quem fez o orçamento. Sai no PDF (no cabeçalho, em "Atendimento" com o telefone, e na assinatura) e aparece na lista para você saber quem atendeu.</p><p>A equipe é cadastrada em <b>Ajustes</b> (círculo PE). O app lembra quem usou por último neste aparelho.</p>'},
  comp_imp:{t:'Importar planilha de composições',c:'<p>Lê a planilha de composições (uma aba para cada grupo: fossas, filtros, sumidouros, cisternas, caixas) e cadastra tudo de uma vez: as <b>composições</b> com suas peças e o <b>preço de cada peça</b> na tabela de preços.</p><p>Pode importar de novo quando mudar preços ou peças: composições com o mesmo nome são atualizadas, sem duplicar.</p><div class="ex">Peças que não existem no motor viram <b>produtos de revenda</b>.</div>'},
@@ -1124,11 +1134,239 @@ function icpGravar(){
 }
 
 // =====================================================================
+// COMPRAS — ordens de compra (mesmo padrão do orçamento) e fornecedores
+// =====================================================================
+const FORN_CAMPOS=[['nome','Nome / razão social'],['doc','CNPJ / CPF'],['ie','Inscrição estadual'],['logr','Endereço (rua / avenida)'],['num','Número'],['compl','Complemento'],
+  ['bairro','Bairro / distrito'],['cep','CEP'],['municipio','Município'],['uf','UF'],['fone','Fone / fax'],['cel','Celular / WhatsApp'],['email','E-mail'],['contato','Vendedor / contato'],['obs','Observação']];
+const FORN_LAYOUT=[['nome'],['doc','ie'],['fone','cel'],['email','contato'],['logr'],['num','compl'],['bairro','cep'],['municipio','uf'],['obs']];
+const FORN_ROT=Object.fromEntries(FORN_CAMPOS);
+function fornFormHTML(pref,obj,onin){
+  return FORN_LAYOUT.map(lin=>{
+    const cel=k=>'<div><label class="f">'+FORN_ROT[k]+'</label><input id="'+pref+k+'" value="'+esc(obj[k]||'')+'"'+(k==='uf'?' maxlength="2" style="text-transform:uppercase"':'')+(onin?' oninput="'+onin.replace('#K',k)+'"':'')+'></div>';
+    return lin.length>1?'<div class="g2">'+lin.map(cel).join('')+'</div>':cel(lin[0]);
+  }).join('');
+}
+const OC_ST={aberta:['Aberta','ab'],enviada:['Enviada','nota'],recebida:['Recebida','pago'],cancelada:['Cancelada','venc']};
+function ocTag(s){ const x=OC_ST[s||'aberta']||OC_ST.aberta; return '<span class="tag '+x[1]+'">'+x[0]+'</span>'; }
+function proxNumeroOC(){ return Object.values(S.compras).filter(Boolean).reduce((m,o)=>Math.max(m,Number(o.numero)||0),0)+1; }
+// itens já comprados: descrição → última unidade e preço (para sugerir)
+function historicoItensOC(){
+  const h={}; Object.values(S.compras).filter(Boolean).sort((a,b)=>(a.data||'').localeCompare(b.data||'')).forEach(o=>arr(o.itens).forEach(i=>{ if(i&&i.desc) h[i.desc]={un:i.un||'', unit:Number(i.unit)||0, forn:(o.fornecedor||{}).nome||''}; }));
+  return h;
+}
+
+// ---------- tela ----------
+function vCmp(){
+  let h=tabs('cmp',[['lista','Ordens de compra'],['forn','Fornecedores']]);
+  if(sub.cmp==='lista'){ h+='<div class="acts" style="align-items:center"><button class="btn" onclick="abrirOC()">+ Nova ordem de compra</button>'+hq('oc_nova')+'</div>'+vOCLista(); }
+  else { h+='<div class="acts"><button class="btn" onclick="abrirForn()">+ Novo fornecedor</button></div>'+vFornLista(); }
+  return h;
+}
+function vOCLista(){
+  let L=Object.values(S.compras).filter(Boolean);
+  if(UI.ocSt!=='todos') L=L.filter(o=>(o.status||'aberta')===UI.ocSt);
+  const b=_normH(UI.ocBusca||'');
+  if(b) L=L.filter(o=>_normH(numOrc(o.numero)+' '+o.numero+' '+((o.fornecedor||{}).nome||'')+' '+((o.responsavel||{}).nome||'')+' '+arr(o.itens).map(i=>i.desc).join(' ')).includes(b));
+  L.sort((a,b)=>(b.numero||0)-(a.numero||0));
+  const abertas=Object.values(S.compras).filter(o=>o&&['aberta','enviada'].includes(o.status||'aberta'));
+  let h='<div class="card"><div class="g2"><div><label class="f">Buscar (nº, fornecedor, item)</label><input value="'+esc(UI.ocBusca||'')+'" onchange="setUI(\'ocBusca\',this.value)"></div><div><label class="f">Situação</label><select onchange="setUI(\'ocSt\',this.value)">'+
+    [['todos','Todas'],['aberta','Abertas'],['enviada','Enviadas'],['recebida','Recebidas'],['cancelada','Canceladas']].map(([k,t])=>'<option value="'+k+'"'+(UI.ocSt===k?' selected':'')+'>'+t+'</option>').join('')+'</select></div></div>'+
+    '<div class="mut" style="margin-top:6px">'+abertas.length+' ordem(ns) a receber · '+fmtR(abertas.reduce((s,o)=>s+(Number(o.total)||0),0))+'</div></div>';
+  h+='<div class="card">'+(L.length?L.map(o=>'<div class="item" onclick="abrirOC(\''+o.id+'\')"><div class="grow"><div class="t">OC '+numOrc(o.numero)+' · '+esc((o.fornecedor&&o.fornecedor.nome)||'(sem fornecedor)')+'</div><div class="s">'+fmtD(o.data)+' · '+ocTag(o.status)+' · '+arr(o.itens).length+' iten(s)'+(o.entrega?' · entrega '+fmtD(o.entrega):'')+(o.responsavel&&o.responsavel.nome?' · por '+esc(o.responsavel.nome):'')+'</div></div><div class="v">'+fmtR(o.total)+'</div></div>').join(''):'<div class="empty">Nenhuma ordem de compra</div>')+'</div>';
+  return h;
+}
+function vFornLista(){
+  const todos=Object.values(S.fornecedores).filter(Boolean).sort((a,b)=>(a.nome||'').localeCompare(b.nome||'','pt-BR'));
+  const q=_normH(UI.fornBusca||''); const L=todos.filter(f=>!q||_normH([f.nome,f.doc,f.municipio,f.contato].join(' ')).includes(q));
+  return '<div class="card"><input value="'+esc(UI.fornBusca||'')+'" onchange="setUI(\'fornBusca\',this.value)" placeholder="buscar fornecedor…"><div class="mut" style="margin-top:6px">'+todos.length+' fornecedor(es). Os fornecedores das ordens são salvos aqui sozinhos.</div></div>'+
+   '<div class="card">'+(L.length?L.map(f=>'<div class="item" onclick="abrirForn(\''+f.id+'\')"><div class="grow"><div class="t">'+esc(f.nome)+'</div><div class="s">'+esc([f.doc,f.fone||f.cel,cliCidade(f),f.contato].filter(Boolean).join(' · '))+'</div></div></div>').join(''):'<div class="empty">Nenhum fornecedor</div>')+'</div>';
+}
+
+// ---------- fornecedor ----------
+let FE2=null;
+function abrirForn(id){
+  FE2=id?Object.assign({},S.fornecedores[id]):{id:null};
+  abrirModal('<h2>'+(id?'Editar fornecedor':'Novo fornecedor')+'<button class="ico x" onclick="fecharModal()">✕</button></h2>'+fornFormHTML('kf-',FE2)+
+    '<div class="mfoot"><button class="btn" onclick="salvarForn()">Salvar</button><button class="btn sec" onclick="fecharModal()">Cancelar</button>'+(id?'<button class="btn bad" style="margin-left:auto" onclick="if(confirm(\'Excluir este fornecedor?\')){excluir(\'fornecedores\',FE2.id);fecharModal()}">Excluir</button>':'')+'</div>');
+}
+function salvarForn(){
+  const f={}; FORN_CAMPOS.forEach(([k])=>f[k]=$('kf-'+k).value.trim());
+  if(!f.nome){ alert('Informe o nome.'); return; }
+  f.id=FE2.id||uid(); salvar('fornecedores', f.id, cliCompor(Object.assign({}, FE2.id?S.fornecedores[FE2.id]:{}, f))); fecharModal();
+}
+function upsertFornecedor(fo){
+  if(!fo||!fo.nome) return;
+  const L=Object.values(S.fornecedores).filter(Boolean);
+  const ex=(_dig(fo.doc).length>=11&&L.find(x=>_dig(x.doc)===_dig(fo.doc))) || L.find(x=>(x.nome||'').toLowerCase()===fo.nome.toLowerCase());
+  const id=ex?ex.id:uid(); const novo=cliCompor(Object.assign({}, ex||{}, fo, {id}));
+  if(!ex || FORN_CAMPOS.some(([k])=>(ex[k]||'')!==(novo[k]||''))) salvar('fornecedores', id, novo);
+}
+function abrirPickerForn(cb){
+  _pickCb=cb; $('pk-t').textContent='Escolher fornecedor'; $('pk-busca').value=''; $('pk-busca').placeholder='buscar fornecedor…';
+  const render=()=>{ const b=_normH($('pk-busca').value); window._pkForn=Object.values(S.fornecedores).filter(Boolean).filter(f=>!b||_normH([f.nome,f.doc,f.municipio,f.contato].join(' ')).includes(b)).sort((a,c)=>(a.nome||'').localeCompare(c.nome||'','pt-BR'));
+    $('pk-lista').innerHTML=window._pkForn.length?window._pkForn.map((f,i)=>'<div class="pk-i" onclick="const f=window._pkForn['+i+'],cb=_pickCb;fecharPicker();cb&&cb(f)"><span>'+esc(f.nome)+'<br><small style="color:var(--txt3)">'+esc([f.doc,cliCidade(f),f.contato].filter(Boolean).join(' · '))+'</small></span></div>').join(''):'<div class="empty">Nenhum fornecedor</div>'; };
+  $('pk-busca').oninput=render; render(); $('picker').classList.add('on');
+}
+
+// ---------- editor da ordem ----------
+let OCE=null;
+function abrirOC(id, duplicar){
+  const e=cfgEmp();
+  if(id){
+    OCE=JSON.parse(JSON.stringify(S.compras[id])); OCE.itens=arr(OCE.itens); OCE.fornecedor=OCE.fornecedor||{};
+    if(duplicar){ Object.assign(OCE,{id:null, numero:null, data:hoje(), status:'aberta', recebidaEm:'', finIds:[], movId:'', entrega:'', responsavel:respPadrao()}); }
+  }else{
+    OCE={id:null, numero:null, data:hoje(), entrega:'', fornecedor:{}, itens:[], descontoPct:0, frete:0, pagamento:'A combinar', freteTipo:'CIF (frete por conta do fornecedor)',
+      localEntrega:[e.end,e.cid].filter(Boolean).join(' — '), obs:'', status:'aberta', responsavel:respPadrao()};
+  }
+  ocRender();
+}
+function ocTotais(){ const sub=OCE.itens.reduce((s,i)=>s+parseNum(i.qtd)*parseNum(i.unit),0); const desc=sub*parseNum(OCE.descontoPct)/100, fr=parseNum(OCE.frete); return {sub,desc,frete:fr,total:sub-desc+fr}; }
+function ocRender(){
+  const o=OCE, fo=o.fornecedor||{}, hist=historicoItensOC();
+  let h='<h2>'+(o.numero?'Ordem de compra nº '+numOrc(o.numero):'Nova ordem de compra <span class="mut" style="margin-left:6px">(nº '+numOrc(proxNumeroOC())+')</span>')+'<button class="ico x" onclick="fecharModal()">✕</button></h2>';
+  if(o.id) h+='<div class="row" style="margin:6px 0">'+ocTag(o.status)+(arr(o.finIds).length?' <span class="tag pago">a pagar lançado</span>':'')+(o.movId?' <span class="tag pago">entrada no estoque</span>':'')+'</div>';
+  h+='<div class="g2"><div><label class="f">Data</label><input type="date" value="'+o.data+'" onchange="OCE.data=this.value"></div><div><label class="f">Entrega prevista</label><input type="date" value="'+(o.entrega||'')+'" onchange="OCE.entrega=this.value"></div></div>';
+  { const L=responsaveis(), rn=(o.responsavel&&o.responsavel.nome)||'';
+    h+='<label class="f">Responsável pela compra'+hq('orc_resp')+'</label>';
+    h+=(L.length||rn)?'<select onchange="const r=responsaveis().find(x=>x.nome===this.value);OCE.responsavel=r?{nome:r.nome,fone:r.fone||\'\'}:{nome:\'\',fone:\'\'}">'+'<option value="">— escolher —</option>'+L.map(r=>'<option'+(r.nome===rn?' selected':'')+'>'+esc(r.nome)+'</option>').join('')+(rn&&!L.some(r=>r.nome===rn)?'<option selected>'+esc(rn)+'</option>':'')+'</select>'
+      :'<input placeholder="nome de quem comprou" oninput="OCE.responsavel={nome:this.value.trim(),fone:\'\'}">'; }
+  h+='<div class="grp">Fornecedor'+hq('oc_forn')+'</div>';
+  if(Object.keys(S.fornecedores).length) h+='<button type="button" class="pickf vazio" onclick="abrirPickerForn(ocForn)"><span>Escolher fornecedor cadastrado ('+Object.keys(S.fornecedores).length+')…</span><b>▾</b></button>';
+  h+=fornFormHTML('of-', fo, 'OCE.fornecedor.#K=this.value');
+  h+='<div class="grp">Itens'+hq('oc_itens')+'</div>';
+  h+=o.itens.length?o.itens.map((i,k)=>'<div class="oel"><div class="nm"><input list="dl-oc" value="'+esc(i.desc||'')+'" placeholder="descrição do item (ex.: cimento CP-V 50 kg)" oninput="OCE.itens['+k+'].desc=this.value" onchange="ocSugere('+k+')" style="flex:1"><button class="btn sm sec" onclick="OCE.itens.splice('+k+',1);ocRender()">✕</button></div>'+
+    (i.produto?'<div class="cp">produto de revenda: '+esc(i.produto)+' · dá entrada no estoque ao receber</div>':'')+
+    '<div class="g3" style="grid-template-columns:70px 1fr 1fr 1fr"><div><label class="f">Un.</label><input value="'+esc(i.un||'')+'" placeholder="un" oninput="OCE.itens['+k+'].un=this.value"></div><div><label class="f">Qtd</label><input inputmode="decimal" value="'+(i.qtd===''?'':fmtN(i.qtd))+'" oninput="OCE.itens['+k+'].qtd=this.value;ocTot()"></div><div><label class="f">Unitário (R$)</label><input inputmode="decimal" value="'+(parseNum(i.unit)?fmtV(parseNum(i.unit)):'')+'" oninput="OCE.itens['+k+'].unit=this.value;ocTot()"></div><div class="lt" id="oc-lt-'+k+'"></div></div></div>').join(''):'<div class="empty">Nenhum item ainda</div>';
+  h+='<div class="oel"><div class="row"><button type="button" class="btn" onclick="OCE.itens.push({desc:\'\',un:\'\',qtd:1,unit:0});ocRender()">+ Item</button>'+
+    (revendaNomes().length?'<button type="button" class="btn sec" onclick="ocAddRevenda()">+ Produto de revenda</button>':'')+'</div></div>';
+  h+='<datalist id="dl-oc">'+Object.keys(hist).sort().map(d=>'<option value="'+esc(d)+'">').join('')+'</datalist>';
+  h+='<div class="g2"><div><label class="f">Desconto (%)</label><input inputmode="decimal" value="'+(parseNum(o.descontoPct)?fmtN(o.descontoPct):'')+'" oninput="OCE.descontoPct=this.value;ocTot()"></div><div><label class="f">Frete (R$)</label><input inputmode="decimal" value="'+(parseNum(o.frete)?fmtV(parseNum(o.frete)):'')+'" oninput="OCE.frete=this.value;ocTot()"></div></div>';
+  h+='<div class="totbox" id="oc-tot"></div>';
+  h+='<div class="grp">Condições</div>';
+  h+='<label class="f">Pagamento</label><input value="'+esc(o.pagamento||'')+'" oninput="OCE.pagamento=this.value" placeholder="ex.: 28 dias boleto">';
+  h+='<label class="f">Frete</label><input value="'+esc(o.freteTipo||'')+'" oninput="OCE.freteTipo=this.value">';
+  h+='<label class="f">Local de entrega</label><input value="'+esc(o.localEntrega||'')+'" oninput="OCE.localEntrega=this.value">';
+  h+='<label class="f">Observações</label><textarea rows="2" oninput="OCE.obs=this.value">'+esc(o.obs||'')+'</textarea>';
+  h+='<div class="mfoot"><button class="btn" onclick="salvarOC(true)">Salvar e gerar PDF</button><button class="btn sec" onclick="salvarOC(false)">Salvar</button><button class="btn sec" onclick="fecharModal()">Cancelar</button></div>';
+  if(o.id){
+    const st=o.status||'aberta';
+    h+='<div class="mfoot" style="border-top:1px solid var(--line);padding-top:12px">'+
+      (st==='aberta'?'<button class="btn sec sm" onclick="statusOC(\'enviada\')">✉ Enviada ao fornecedor</button>':'')+
+      (st==='aberta'||st==='enviada'?'<button class="btn ok sm" onclick="receberOC()">✓ Recebida</button>':'')+
+      (st!=='cancelada'&&st!=='recebida'?'<button class="btn sec sm" onclick="statusOC(\'cancelada\')">Cancelar ordem</button>':'')+
+      (st==='cancelada'||st==='recebida'?'<button class="btn sec sm" onclick="statusOC(\'aberta\')">Reabrir</button>':'')+
+      '<button class="btn sec sm" onclick="abrirOC(OCE.id,true)">Duplicar</button>'+hq('oc_status')+
+      '<button class="btn bad sm" style="margin-left:auto" onclick="if(confirm(\'Excluir a ordem de compra nº '+numOrc(o.numero)+'?\')){excluir(\'compras\',OCE.id);fecharModal()}">Excluir</button></div>';
+  }
+  abrirModal(h); ocTot();
+}
+function ocTot(){ const t=ocTotais(); OCE.itens.forEach((i,k)=>{ const el=$('oc-lt-'+k); if(el) el.textContent=fmtR(parseNum(i.qtd)*parseNum(i.unit)); });
+  $('oc-tot').innerHTML='<div class="kv">Subtotal<b>'+fmtR(t.sub)+'</b></div>'+(t.desc?'<div class="kv">Desconto<b class="neg">−'+fmtR(t.desc)+'</b></div>':'')+(t.frete?'<div class="kv">Frete<b>'+fmtR(t.frete)+'</b></div>':'')+'<div class="kv big">Total<b>'+fmtR(t.total)+'</b></div>'; }
+// sugere unidade e último preço pago, sem redesenhar a tela (evita perder o foco/clique)
+function ocSugere(k){ const i=OCE.itens[k], h=historicoItensOC()[i.desc]; if(!h) return;
+  const box=document.querySelectorAll('#modal .oel')[k]; const ins=box?box.querySelectorAll('.g3 input'):[];
+  if(!i.un){ i.un=h.un; if(ins[0]) ins[0].value=h.un; }
+  if(!parseNum(i.unit)){ i.unit=h.unit; if(ins[2]) ins[2].value=fmtV(h.unit); }
+  ocTot(); }
+function ocForn(f){ OCE.fornecedor={}; FORN_CAMPOS.forEach(([k])=>{ OCE.fornecedor[k]=f[k]||''; const el=$('of-'+k); if(el) el.value=f[k]||''; }); }
+function ocAddRevenda(){
+  const L=revendaNomes(); if(!L.length) return;
+  _pickCb=n=>{ OCE.itens.push({desc:n, produto:n, un:'un', qtd:1, unit:(historicoItensOC()[n]||{}).unit||0}); ocRender(); };
+  $('pk-t').textContent='Produto de revenda'; $('pk-busca').value=''; $('pk-busca').placeholder='buscar…';
+  const render=()=>{ const b=_normH($('pk-busca').value); window._pkRev=L.filter(n=>!b||_normH(n).includes(b)); $('pk-lista').innerHTML=window._pkRev.map((n,i)=>'<div class="pk-i" onclick="const n=window._pkRev['+i+'],cb=_pickCb;fecharPicker();cb&&cb(n)"><span>'+esc(n)+'</span></div>').join(''); };
+  $('pk-busca').oninput=render; render(); $('picker').classList.add('on');
+}
+function ocMontar(){
+  const o=OCE, t=ocTotais(); const fo={}; FORN_CAMPOS.forEach(([k])=>fo[k]=String((o.fornecedor||{})[k]||'').trim()); cliCompor(fo);
+  const itens=o.itens.map(i=>{ const x={desc:String(i.desc||'').trim(), un:String(i.un||'').trim(), qtd:parseNum(i.qtd), unit:parseNum(i.unit)}; if(i.produto) x.produto=i.produto; return x; }).filter(i=>i.desc&&i.qtd>0);
+  return Object.assign({}, o, {fornecedor:fo, itens, descontoPct:parseNum(o.descontoPct), frete:parseNum(o.frete), subtotal:t.sub, desconto:t.desc, total:t.total});
+}
+function salvarOC(pdf, silencioso){
+  const o=ocMontar();
+  if(!o.itens.length){ alert('Inclua ao menos um item com descrição e quantidade.'); return; }
+  if(!silencioso && !o.fornecedor.nome && !confirm('Salvar sem fornecedor?')) return;
+  if(!o.id){ o.id=uid(); o.numero=proxNumeroOC(); o.criado=Date.now(); }
+  o.alterado=Date.now();
+  let w=null; if(pdf) w=window.open('','_blank');
+  salvar('compras', o.id, o); upsertFornecedor(o.fornecedor);
+  try{ if(o.responsavel&&o.responsavel.nome) localStorage.setItem('gestao_ultimo_resp', o.responsavel.nome); }catch(e){}
+  fecharModal(); if(pdf) pdfOC(o, w);
+  return o;
+}
+function statusOC(st){
+  OCE.status=st; const o=salvarOC(false,true); if(!o) return;
+  // reabrir/cancelar: desfaz a entrada de estoque gerada pela ordem (o a pagar fica — apague no financeiro se precisar)
+  if((st==='aberta'||st==='cancelada') && o.movId){ if(S.movs[o.movId]) excluir('movs', o.movId); salvar('compras', o.id, Object.assign({}, S.compras[o.id], {movId:''})); }
+}
+// recebida: lança a pagar no financeiro e dá entrada no estoque dos itens de revenda
+function receberOC(){
+  const o=ocMontar(); if(!o.itens.length){ alert('A ordem não tem itens.'); return; }
+  const temRev=o.itens.some(i=>i.produto);
+  abrirModal('<h2>Receber ordem de compra'+hq('oc_receber')+'<button class="ico x" onclick="ocRender()">✕</button></h2>'+
+    '<div class="mut">'+esc(o.fornecedor.nome||'(sem fornecedor)')+' · total '+fmtR(o.total)+'</div>'+
+    '<label class="f">Data do recebimento</label><input type="date" id="rc-data" value="'+hoje()+'">'+
+    '<label class="f"><input type="checkbox" id="rc-fin" style="width:auto" checked onchange="$(\'rc-finbox\').style.display=this.checked?\'\':\'none\'"> Lançar conta a pagar no financeiro</label>'+
+    '<div id="rc-finbox"><div class="seg" id="rc-orig"><button onclick="segOn(\'rc-orig\',this);window._rcOrig=\'manual\'">Sem nota</button><button class="on" onclick="segOn(\'rc-orig\',this);window._rcOrig=\'nota\'">Com nota</button></div>'+
+    '<div class="g2"><div><label class="f">Nº da nota</label><input id="rc-nota"></div><div><label class="f">Forma</label><select id="rc-forma">'+['Boleto','Dinheiro','Cheque','PIX','Transferência','Cartão'].map(f=>'<option>'+f+'</option>').join('')+'</select></div></div>'+
+    '<div class="g3"><div><label class="f">Valor total (R$)</label><input id="rc-val" inputmode="decimal" value="'+fmtV(o.total)+'"></div><div><label class="f">Parcelas</label><input id="rc-parc" inputmode="numeric" value="1"></div><div><label class="f">1º vencimento</label><input type="date" id="rc-venc" value="'+addDias(hoje(),28)+'"></div></div></div>'+
+    (temRev?'<label class="f"><input type="checkbox" id="rc-est" style="width:auto" checked> Dar entrada no estoque dos produtos de revenda</label>':'')+
+    '<div class="mfoot"><button class="btn ok" onclick="confirmarReceber()">Confirmar recebimento</button><button class="btn sec" onclick="ocRender()">Voltar</button></div>');
+  window._rcOrig='nota';
+}
+function confirmarReceber(){
+  // lê o formulário ANTES de salvar (salvar fecha a janela)
+  const F={data:$('rc-data').value||hoje(), fin:!!($('rc-fin')&&$('rc-fin').checked), est:!!($('rc-est')&&$('rc-est').checked),
+    total:parseNum(($('rc-val')||{}).value), n:Math.max(1,parseInt(($('rc-parc')||{}).value)||1), venc:($('rc-venc')||{}).value, forma:($('rc-forma')||{}).value||'Boleto', nota:(($('rc-nota')||{}).value||'').trim()};
+  const data=F.data; OCE.status='recebida'; OCE.recebidaEm=data;
+  const o=salvarOC(false,true); if(!o) return;
+  const upd={};
+  if(F.fin){
+    const total=F.total, n=F.n, venc=F.venc||data;
+    const ids=[]; const parc=Math.round(total/n*100)/100;
+    for(let i=0;i<n;i++){ const id=uid()+i; ids.push(id);
+      const v=i===n-1?Math.round((total-parc*(n-1))*100)/100:parc;
+      salvar('fin', id, {id, tipo:'pagar', origem:window._rcOrig||'nota', descricao:'OC '+numOrc(o.numero)+' — '+(o.fornecedor.nome||'fornecedor')+(n>1?' ('+(i+1)+'/'+n+')':''), pessoa:o.fornecedor.nome||'', valor:v,
+        forma:F.forma, cheque:'', banco:'', nota:F.nota, obs:'', venc:addMeses(venc,i), pago:false, dataPago:'', criado:Date.now(), oc:o.id}); }
+    upd.finIds=ids;
+  }
+  if(F.est){
+    const itens=o.itens.filter(i=>i.produto).map(i=>({produto:i.produto, qtd:i.qtd}));
+    if(itens.length){ const id=o.movId||uid(); salvar('movs', id, {id, tipo:'entrada', origem:'manual', data, cliente:o.fornecedor.nome||'', obs:'Ordem de compra nº '+numOrc(o.numero), itens, criado:Date.now(), oc:o.id}); upd.movId=id; }
+  }
+  salvar('compras', o.id, Object.assign({}, S.compras[o.id], upd));
+  fecharModal();
+  setTimeout(()=>alert('Ordem nº '+numOrc(o.numero)+' recebida.'+(upd.finIds?' '+upd.finIds.length+' conta(s) a pagar lançada(s) no Financeiro.':'')+(upd.movId?' Entrada no estoque feita.':'')),60);
+}
+
+// ---------- PDF ----------
+function pdfOC(o, w){
+  const e=cfgEmp(), fo=o.fornecedor||{}, rs=o.responsavel||{};
+  let h=cabecalho('ORDEM DE COMPRA', 'Nº '+numOrc(o.numero), [['Data',fmtD(o.data)]].concat(o.entrega?[['Entrega prevista',fmtD(o.entrega)]]:[]).concat(rs.nome?[['Comprador',esc(rs.nome)]]:[]));
+  h+='<div class="box"><h4>Fornecedor</h4><div class="cg">'+
+    '<div style="grid-column:1/3;font-size:12.5px;margin-bottom:2px"><b>'+esc(fo.nome||'—')+'</b></div>'+
+    (fo.doc?'<div><span>CNPJ/CPF:</span> '+esc(fo.doc)+'</div>':'')+(fo.ie?'<div><span>Insc. estadual:</span> '+esc(fo.ie)+'</div>':'')+
+    (fo.fone||fo.cel?'<div><span>Fone:</span> '+esc([fo.fone,fo.cel].filter(Boolean).join(' / '))+'</div>':'')+(fo.email?'<div><span>E-mail:</span> '+esc(fo.email)+'</div>':'')+
+    (fo.contato?'<div><span>Contato:</span> '+esc(fo.contato)+'</div>':'')+
+    (fo.logr?'<div style="grid-column:1/3"><span>Endereço:</span> '+esc([fo.logr+(fo.num?', '+fo.num:'')+(fo.compl?' - '+fo.compl:''), fo.bairro, fo.cep?'CEP '+fo.cep:''].filter(Boolean).join(' — '))+'</div>':'')+
+    (cliCidade(fo)?'<div><span>Município / UF:</span> '+esc(cliCidade(fo))+'</div>':'')+'</div></div>';
+  h+='<table class="it"><thead><tr><th style="width:26px">#</th><th>Descrição</th><th style="width:40px">Un.</th><th class="r">Qtd</th><th class="r">Unitário</th><th class="r">Total</th></tr></thead><tbody>'+
+    arr(o.itens).map((i,k)=>'<tr><td>'+(k+1)+'</td><td><b>'+esc(i.desc)+'</b></td><td>'+esc(i.un||'')+'</td><td class="r">'+fmtN(i.qtd)+'</td><td class="r">'+fmtR(i.unit)+'</td><td class="r"><b>'+fmtR((Number(i.qtd)||0)*(Number(i.unit)||0))+'</b></td></tr>').join('')+'</tbody></table>';
+  h+='<div class="tt"><div><span>Subtotal</span><span>'+fmtR(o.subtotal)+'</span></div>'+(o.desconto?'<div><span>Desconto ('+fmtN(o.descontoPct)+'%)</span><span>−'+fmtR(o.desconto)+'</span></div>':'')+
+    (o.frete?'<div><span>Frete</span><span>'+fmtR(o.frete)+'</span></div>':'')+'<div class="g"><span>TOTAL</span><span>'+fmtR(o.total)+'</span></div></div>';
+  h+='<div class="box" style="margin-top:14px"><h4>Condições</h4><div class="cond"><b>Pagamento</b><span>'+esc(o.pagamento||'—')+'</span><b>Entrega prevista</b><span>'+(o.entrega?fmtD(o.entrega):'—')+'</span><b>Local de entrega</b><span>'+esc(o.localEntrega||'—')+'</span><b>Frete</b><span>'+esc(o.freteTipo||'—')+'</span>'+
+    (rs.nome?'<b>Comprador</b><span>'+esc(rs.nome)+(rs.fone?' · '+esc(rs.fone):'')+'</span>':'')+'</div>'+
+    '<div class="obs">Favor mencionar o nº desta ordem de compra na nota fiscal.'+(o.obs?'\n'+esc(o.obs):'')+'</div></div>';
+  h+='<div class="grow"></div><div class="ass"><div>Autorizado por '+(rs.nome?esc(rs.nome)+' — ':'')+esc(e.nome)+'</div><div>De acordo — '+esc(fo.nome||'fornecedor')+'</div></div>'+rodape();
+  return abrirImpressao('Ordem de compra '+numOrc(o.numero)+(fo.nome?' - '+fo.nome:''), h, w);
+}
+
+// =====================================================================
 // RENDER (só desenha — nunca salva)
 // =====================================================================
 let nav='home';
-const sub={fin:'semana', est:'saldo', orc:'lista'};
-const UI={finSem:inicioSemana(hoje()), estSem:inicioSemana(hoje()), finTipo:'todos', finSit:'abertos', finBusca:'', estBusca:'', orcBusca:'', orcSt:'todos', precoBusca:'', estProd:null, logDia:hoje()};
+const sub={fin:'semana', est:'saldo', orc:'lista', cmp:'lista'};
+const UI={finSem:inicioSemana(hoje()), estSem:inicioSemana(hoje()), finTipo:'todos', finSit:'abertos', finBusca:'', estBusca:'', orcBusca:'', orcSt:'todos', precoBusca:'', estProd:null, logDia:hoje(), ocSt:'todos', ocBusca:'', fornBusca:''};
 let _pend=false;
 function agendaRender(){
   if(DR.on){ _pend=true; return; }
@@ -1148,7 +1386,7 @@ function render(){
   $('dl-prod').innerHTML=produtos().map(p=>'<option value="'+esc(p)+'">').join('');
   const pess=new Set(); Object.values(S.clientes).forEach(c=>c&&c.nome&&pess.add(c.nome)); finLista().forEach(l=>l.pessoa&&pess.add(l.pessoa));
   $('dl-pess').innerHTML=Array.from(pess).sort().map(p=>'<option value="'+esc(p)+'">').join('');
-  const V={home:vHome, fin:vFin, est:vEst, orc:vOrc, log:vLog, cfg:vCfg}[nav]||vHome;
+  const V={home:vHome, fin:vFin, est:vEst, orc:vOrc, cmp:vCmp, log:vLog, cfg:vCfg}[nav]||vHome;
   $('main').innerHTML=V();
 }
 
@@ -1165,11 +1403,12 @@ function vHome(){
   const card=(cls,nav,ico,nome,desc,st,stTxt,ajuda,nums)=>'<div class="dash-card '+cls+'" onclick="irPara(\''+nav+'\')">'+(st?'<span class="dc-status '+st+'">'+stTxt+'</span>':'')+
     '<div class="dc-ico">'+ico+'</div><div class="dc-name">'+nome+hq(ajuda)+'</div><div class="dc-desc">'+desc+'</div>'+(nums||'')+'</div>';
   const num=(t,v,c)=>'<div class="dc-num">'+t+'<b class="'+(c||'')+'">'+v+'</b></div>';
-  return '<div class="welcome"><h2>Olá, Pedroni</h2><p>Financeiro, estoque e orçamentos num lugar só.</p></div>'+
+  return '<div class="welcome"><h2>Olá, Pedroni</h2><p>Financeiro, estoque, orçamentos, compras e entregas num lugar só.</p></div>'+
   '<div class="dash-grid">'+
   card('dc-fin','fin','💰','Financeiro','A pagar e a receber, com e sem nota.','wip','Parcial','h_fin', num('Vencidos',w.venc.length,w.venc.length?'neg':''))+
   card('dc-est','est','📦','Estoque','Produção do motor, saídas e inventário.','ok','Pronto','h_est', num('Com saldo',comS)+num('Negativos',neg,neg?'neg':''))+
   card('dc-orc','orc','📝','Orçamentos','Numerados, com composições e PDF com logo.','ok','Pronto','h_orc', num('Em aberto',ab.length)+num('Este mês',doMes.length))+
+  card('dc-cmp','cmp','🛒','Compras','Ordens de compra com PDF, fornecedores e recebimento.','ok','Pronto','h_cmp', num('A receber',Object.values(S.compras).filter(o=>o&&['aberta','enviada'].includes(o.status||'aberta')).length))+
   card('dc-log','log','🚚','Entregas','Folha do dia com manhã e tarde. Arraste para reagendar.','ok','Pronto','h_log', num('Hoje',entregasDe(hoje()).filter(e=>e.status!=='cancelada').length)+num('Sem data',entregasLista().filter(e=>!e.data&&e.status!=='cancelada').length))+
   '<div class="dash-card dc-wide" onclick="UI.finSem=inicioSemana(hoje());sub.fin=\'semana\';irPara(\'fin\')"><div class="dc-ico">📅</div><div class="dc-name">Semana atual'+hq('h_sem')+'</div>'+
     '<div class="dc-desc">'+fmtD(w.ini)+' a '+fmtD(w.fim)+' — o que entra e o que sai.</div>'+
@@ -1633,10 +1872,12 @@ function oeRender(){
   if(clis.length) h+='<button type="button" class="pickf vazio" onclick="abrirPickerCli(oeCliObj)"><span>Escolher cliente cadastrado ('+clis.length+')…</span><b>▾</b></button>';
   h+=cliFormHTML('oc-', cli, 'OE.cliente.#K=this.value');
   h+='<div class="grp">Itens'+hq('orc_itens')+'</div>';
-  h+=o.itens.length?o.itens.map((i,k)=>'<div class="oel"><div class="nm"><span>'+(i.tipo==='comp'?'<span class="tag nota">composição</span> ':'')+esc(i.nome)+'</span><button class="btn sm sec" onclick="OE.itens.splice('+k+',1);oeRender()">✕</button></div>'+
+  h+=o.itens.length?o.itens.map((i,k)=>'<div class="oel"><div class="nm">'+(i.tipo==='avulso'
+      ? '<span style="flex:1"><span class="tag semnota">digitável</span><input style="margin-top:5px" value="'+esc(i.nome)+'" placeholder="descreva o item (ex.: LAJE p/ TAMPA 1,20 x 0,80 esp. 8 cm)" oninput="OE.itens['+k+'].nome=this.value"></span>'
+      : '<span>'+(i.tipo==='comp'?'<span class="tag nota">composição</span> ':'')+esc(i.nome)+'</span>')+'<button class="btn sm sec" onclick="OE.itens.splice('+k+',1);oeRender()">✕</button></div>'+
     (i.tipo==='comp'?'<div class="cp">'+i.comp.map(c=>fmtN(c.qtd)+'× '+esc(c.produto)).join(' + ')+'</div>':'')+
     '<div class="g3"><div><label class="f">Qtd</label><input inputmode="decimal" value="'+fmtN(i.qtd)+'" oninput="OE.itens['+k+'].qtd=this.value;oeTot()"></div><div><label class="f">Unitário (R$)</label><input inputmode="decimal" value="'+fmtV(parseNum(i.unit))+'" oninput="OE.itens['+k+'].unit=this.value;oeTot()"></div><div class="lt" id="oe-lt-'+k+'"></div></div></div>').join(''):'<div class="empty">Nenhum item ainda</div>';
-  h+='<div class="oel"><button type="button" class="btn" style="width:100%" onclick="abrirPicker(oeAddProd,true)">+ Adicionar produto</button>'+
+  h+='<div class="oel"><div class="row"><button type="button" class="btn grow" onclick="abrirPicker(oeAddProd,true)">+ Adicionar produto</button><button type="button" class="btn sec" onclick="OE.itens.push({tipo:\'avulso\',nome:\'\',qtd:1,unit:0});oeRender();setTimeout(()=>{const L=document.querySelectorAll(\'#modal .oel .nm input\');L.length&&L[L.length-1].focus()},50)">+ Item digitável</button>'+hq('orc_avulso')+'</div>'+
     (comps.length?'<label class="f">Adicionar composição (fossa / caixa)</label><div class="row"><select id="oe-addc" class="grow" style="width:auto">'+(function(){ let o='', g=null; comps.slice().sort((a,b)=>(a.grupo||'').localeCompare(b.grupo||'')||(a.nome||'').localeCompare(b.nome||'','pt-BR',{numeric:true})).forEach(c=>{ if((c.grupo||'Outras')!==g){ if(g!==null) o+='</optgroup>'; g=c.grupo||'Outras'; o+='<optgroup label="'+esc(g)+'">'; } o+='<option value="'+c.id+'">'+esc(c.nome)+' — '+fmtR(precoComp(c))+'</option>'; }); return o+(g!==null?'</optgroup>':''); })()+'</select><button class="btn sm" onclick="oeAddComp()">+</button></div>':'<div class="mut" style="margin-top:6px">Cadastre composições na aba Composições para orçar fossas e caixas pela soma das peças.</div>')+'</div>';
   h+='<div class="g2"><div><label class="f">Desconto (%)'+hq('orc_desc')+'</label><input inputmode="decimal" value="'+(parseNum(o.descontoPct)?fmtN(o.descontoPct):'')+'" oninput="OE.descontoPct=this.value;oeTot()"></div><div><label class="f">Frete (R$)</label><input inputmode="decimal" value="'+(parseNum(o.frete)?fmtV(parseNum(o.frete)):'')+'" oninput="OE.frete=this.value;oeTot()"></div></div>';
   h+='<div class="totbox" id="oe-tot"></div>';
@@ -1678,7 +1919,7 @@ function oeAddComp(){
 function oeMontar(){
   const o=OE, t=oeTotais();
   const cli={}; CLI_CAMPOS.forEach(([k])=>cli[k]=String((o.cliente||{})[k]||'').trim()); cliCompor(cli);
-  const itens=o.itens.map(i=>{ const x={tipo:i.tipo, nome:i.nome, qtd:parseNum(i.qtd), unit:parseNum(i.unit)}; if(i.tipo==='comp'){ x.comp=arr(i.comp); x.descricao=i.descricao||''; x.compId=i.compId||''; } return x; }).filter(i=>i.qtd>0);
+  const itens=o.itens.map(i=>{ const x={tipo:i.tipo, nome:String(i.nome||'').trim(), qtd:parseNum(i.qtd), unit:parseNum(i.unit)}; if(i.tipo==='comp'){ x.comp=arr(i.comp); x.descricao=i.descricao||''; x.compId=i.compId||''; } return x; }).filter(i=>i.qtd>0 && i.nome);
   return Object.assign({}, o, {cliente:cli, itens, validade:parseInt(o.validade)||15, descontoPct:parseNum(o.descontoPct), frete:parseNum(o.frete), subtotal:t.sub, desconto:t.desc, total:t.total});
 }
 function salvarOrc(pdf, silencioso){
@@ -1708,7 +1949,7 @@ function statusOrc(st){
 // peças que saem do estoque (composição vira as peças)
 function itensEstoque(o){
   const tot={};
-  arr(o.itens).forEach(i=>{ if(i.tipo==='comp') arr(i.comp).forEach(c=>tot[c.produto]=(tot[c.produto]||0)+(Number(c.qtd)||0)*(Number(i.qtd)||0)); else tot[i.nome]=(tot[i.nome]||0)+(Number(i.qtd)||0); });
+  arr(o.itens).forEach(i=>{ if(i.tipo==='avulso') return; if(i.tipo==='comp') arr(i.comp).forEach(c=>tot[c.produto]=(tot[c.produto]||0)+(Number(c.qtd)||0)*(Number(i.qtd)||0)); else tot[i.nome]=(tot[i.nome]||0)+(Number(i.qtd)||0); });
   return Object.keys(tot).map(p=>({produto:p, qtd:tot[p]}));
 }
 // Aprovado + SEM nota → tem saída no estoque (criada/atualizada aqui).
