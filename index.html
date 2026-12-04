@@ -214,7 +214,7 @@ body.arrastando{user-select:none;-webkit-user-select:none;overflow-anchor:none}
 // Firebase: mesmo projeto do FROTA e do motor (gestao-de-frota-pedroni),
 // dados no ramo /gestao. Lê do motor: custos/mp/produtos e custos/mo/prodReal.
 // =====================================================================
-const VERSAO = 'v19';
+const VERSAO = 'v20';
 const firebaseConfig = {
   apiKey: "AIzaSyBqX8iLAtPTPHMIIHEBg3sGsDPVdHKq24U",
   authDomain: "gestao-de-frota-pedroni.firebaseapp.com",
@@ -2708,7 +2708,7 @@ function clsMateriais(){
   return out;
 }
 function clsMatInfo(k){ return clsMateriais().find(x=>x[0]===k)||[k,k,'']; }
-function clsEquips(){ return Object.values(EXT.frota||{}).filter(f=>f&&f.id).sort((a,b)=>String(a.id).localeCompare(String(b.id),'pt-BR',{numeric:true})); }
+function clsEquips(){ return Object.values(EXT.frota||{}).filter(f=>f&&f.id&&f.tipo!=='g').sort((a,b)=>String(a.id).localeCompare(String(b.id),'pt-BR',{numeric:true})); }
 function clsEquipNome(id){ const f=(EXT.frota||{})[id]; return f?(f.id+(f.modelo?' — '+f.modelo:'')):(id||''); }
 
 // ----- nota (agrupa as parcelas) e competência -----
