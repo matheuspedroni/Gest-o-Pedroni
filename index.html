@@ -208,7 +208,7 @@ body.arrastando{user-select:none;-webkit-user-select:none;overflow-anchor:none}
 // Firebase: mesmo projeto do FROTA e do motor (gestao-de-frota-pedroni),
 // dados no ramo /gestao. Lê do motor: custos/mp/produtos e custos/mo/prodReal.
 // =====================================================================
-const VERSAO = 'v14';
+const VERSAO = 'v15';
 const firebaseConfig = {
   apiKey: "AIzaSyBqX8iLAtPTPHMIIHEBg3sGsDPVdHKq24U",
   authDomain: "gestao-de-frota-pedroni.firebaseapp.com",
@@ -404,6 +404,8 @@ function finSemana(ini){
 
 // ---------- AJUDAS ("?") ----------
 const AJUDAS={
+ fin_impplan:{t:'Importar planilha de contas',c:'<p>Lê a planilha com três abas: <b>a pagar</b> (vencimento, nota, fornecedor, valor), <b>a receber cartão</b> (data e valor) e <b>a receber boletos</b> (vencimento, valor, nº do boleto, cliente e banco).</p><p>Pode importar de novo sempre que atualizar a planilha: o que já foi lançado (mesmo vencimento, valor e nota/boleto) <b>não duplica</b>.</p><div class="ex">No cartão, parcelas de mesmo valor em meses seguidos viram uma venda só: ponha o nome de quem pagou numa parcela e o app aplica às outras.</div>'},
+ fin_cartao:{t:'Cartão com ou sem nota',c:'<p>A planilha do cartão não diz se a venda teve nota. Escolha o que vale para a maioria; depois dá para trocar uma a uma no lançamento.</p>'},
  orc_avulso:{t:'Item digitável',c:'<p>Para peças fora do padrão que não vale a pena cadastrar (ex.: uma laje com medida especial). Você escreve a descrição, a quantidade e o preço.</p><p>Sai no PDF normalmente, mas <b>não mexe no estoque</b> (não é um produto cadastrado).</p>'},
  h_cmp:{t:'Compras',c:'<p>Ordens de compra numeradas para os fornecedores, no mesmo padrão do orçamento: fornecedor, itens, condições, responsável e <b>PDF com a sua logo</b>.</p><p>Quando o material chega, marque <b>Recebida</b>: o app lança a conta <b>a pagar</b> no financeiro e dá entrada no estoque dos produtos de revenda.</p>'},
  cmp_lista:{t:'Ordens de compra',c:'<p>Todas as ordens, da mais nova para a mais antiga. Busque por nº, fornecedor ou item e filtre por situação (aberta, enviada, recebida, cancelada).</p>'},
@@ -1362,6 +1364,101 @@ function pdfOC(o, w){
 }
 
 // =====================================================================
+// IMPORTAR PLANILHA DE CONTAS (a pagar · cartão a receber · boletos a receber)
+// Aba "pagar": Vencimento | Nota | Quem | Valor
+// Aba "cartão": Data | Valor (sem nome — você completa depois; parcelas iguais e mensais viram um grupo)
+// Aba "boletos": Vencimento | Valor | Nº boleto | Cliente | Banco
+// Reimportar não duplica: compara tipo + vencimento + valor + nota/boleto.
+// =====================================================================
+let IFN=null;
+function _dataPlan(v){
+  if(v==null||v==='') return '';
+  if(typeof v==='number'){ const d=new Date(Math.round((v-25569)*86400000)); return d.toISOString().slice(0,10); } // serial do Excel
+  const s=String(v).trim(); let m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/); if(m){ const y=m[3].length===2?'20'+m[3]:m[3]; return y+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0'); }
+  m=s.match(/^(\d{4})-(\d{2})-(\d{2})/); return m?m[0]:'';
+}
+const _tit = s => String(s||'').trim().toLowerCase().replace(/(^|\s)\S/g,c=>c.toUpperCase());
+function abrirImportFin(){
+  IFN={abas:null, nomeArq:'', origemCartao:''};
+  abrirModal('<h2>Importar planilha de contas'+hq('fin_impplan')+'<button class="ico x" onclick="fecharModal()">✕</button></h2>'+
+    '<div class="infobox">Planilha com as abas <b>a pagar</b>, <b>a receber cartão</b> e <b>a receber boletos</b>. Pode importar de novo sempre que atualizar: o que já foi lançado não duplica.</div>'+
+    '<input type="file" accept=".xlsx,.xls,.ods" onchange="ifnLer(this)"><div id="ifn-corpo" style="margin-top:12px"></div>');
+}
+async function ifnLer(inp){
+  const f=inp.files&&inp.files[0]; if(!f) return; IFN.nomeArq=f.name;
+  $('ifn-corpo').innerHTML='<div class="mut">Lendo '+esc(f.name)+'…</div>';
+  try{
+    const XLSX=await carregarXLSX();
+    const wb=XLSX.read(await f.arrayBuffer(),{type:'array',cellDates:false});
+    const abas=[];
+    wb.SheetNames.forEach(sh=>{
+      const nh=_normH(sh); const tipo=nh.includes('pagar')?'pagar':nh.includes('cartao')?'cartao':nh.includes('boleto')?'boleto':'';
+      if(!tipo) return;
+      const L=XLSX.utils.sheet_to_json(wb.Sheets[sh],{header:1,raw:true,defval:''});
+      const linhas=[];
+      L.forEach(r=>{
+        const venc=_dataPlan(r[0]); if(!venc) return; // cabeçalho/linhas vazias
+        if(tipo==='pagar'){ const v=parseNum(r[3]); if(!(v>0)) return; const nota=String(r[1]==null?'':r[1]).trim(); linhas.push({venc, valor:v, nota:(nota&&nota!=='0')?nota:'', pessoa:String(r[2]||'').trim()}); }
+        else if(tipo==='cartao'){ const v=parseNum(r[1]); if(!(v>0)) return; linhas.push({venc, valor:v, pessoa:String(r[2]||'').trim()}); }
+        else { const v=parseNum(r[1]); if(!(v>0)) return; const bol=String(r[2]==null?'':r[2]).trim(); linhas.push({venc, valor:v, boleto:bol, nota:(bol.match(/^\d+/)||[''])[0], pessoa:String(r[3]||'').trim(), banco:_tit(r[4])}); }
+      });
+      // cartão: parcelas iguais em meses seguidos (na ordem da planilha) = mesma venda
+      if(tipo==='cartao'){
+        let g=null;
+        linhas.forEach((l,i)=>{ const ant=linhas[i-1];
+          const seguida=ant && Math.abs(ant.valor-l.valor)<0.005 && addMeses(ant.venc,1)===l.venc;
+          if(!seguida) g={id:'g'+uid(), n:0};
+          l.grupo=g.id; l.parc=++g.n; l._g=g; });
+        linhas.forEach(l=>{ l.nParc=l._g.n; delete l._g; });
+      }
+      abas.push({nome:sh, tipo, linhas});
+    });
+    if(!abas.length) throw new Error('não achei as abas (os nomes precisam ter "pagar", "cartão" ou "boleto")');
+    IFN.abas=abas; ifnRender();
+  }catch(e){ console.error(e); $('ifn-corpo').innerHTML='<div class="warnbox">Não consegui ler: '+esc(e.message)+'</div>'; }
+}
+function _chaveFin(l){ return [l.tipo, l.venc, Math.round((+l.valor||0)*100), l.boleto||l.nota||'', l.forma==='Cartão'?'c':''].join('|'); }
+function ifnMontar(){
+  // conta quantas vezes cada lançamento já existe (duas vendas iguais no mesmo dia são duas linhas, não duplicata)
+  const exist={}; finLista().forEach(l=>{ const k=_chaveFin(l); exist[k]=(exist[k]||0)+1; });
+  const out=[]; let repetidos=0;
+  IFN.abas.forEach(a=>a.linhas.forEach(l=>{
+    let d;
+    if(a.tipo==='pagar') d={tipo:'pagar', origem:l.nota?'nota':'manual', descricao:(l.nota?'NF '+l.nota:'Conta a pagar'), pessoa:l.pessoa, valor:l.valor, venc:l.venc, forma:'Boleto', nota:l.nota};
+    else if(a.tipo==='cartao') d={tipo:'receber', origem:IFN.origemCartao||'manual', descricao:'Cartão'+(l.nParc>1?' ('+l.parc+'/'+l.nParc+')':''), pessoa:l.pessoa, valor:l.valor, venc:l.venc, forma:'Cartão', nota:'', grupo:l.nParc>1?l.grupo:''};
+    else d={tipo:'receber', origem:'nota', descricao:'Boleto '+(l.boleto||''), pessoa:l.pessoa, valor:l.valor, venc:l.venc, forma:'Boleto', nota:l.nota, boleto:l.boleto, banco:l.banco};
+    const k=_chaveFin(d);
+    if(exist[k]>0){ exist[k]--; repetidos++; return; }
+    out.push(Object.assign({cheque:'', obs:'', pago:false, dataPago:'', criado:Date.now(), importado:IFN.nomeArq}, d));
+  }));
+  return {out, repetidos};
+}
+function ifnRender(){
+  const {out,repetidos}=ifnMontar(); const temCartao=IFN.abas.some(a=>a.tipo==='cartao');
+  const soma=(f)=>out.filter(f).reduce((s,l)=>s+l.valor,0), cnt=f=>out.filter(f).length;
+  const nomes={pagar:'A pagar',cartao:'Cartão a receber',boleto:'Boletos a receber'};
+  let h='<div class="mut">'+esc(IFN.nomeArq)+'</div>';
+  h+=IFN.abas.map(a=>{ const f=a.tipo==='pagar'?(l=>l.tipo==='pagar'):a.tipo==='cartao'?(l=>l.forma==='Cartão'):(l=>l.forma==='Boleto'&&l.tipo==='receber');
+    const grupos=a.tipo==='cartao'?new Set(a.linhas.map(l=>l.grupo)).size:0;
+    return '<div class="kv">'+nomes[a.tipo]+' <span class="mut">('+esc(a.nome.trim())+')</span><b>'+cnt(f)+' · '+fmtR(soma(f))+'</b></div>'+(grupos?'<div class="mut" style="margin:-2px 0 4px">'+a.linhas.length+' parcelas de '+grupos+' venda(s) no cartão</div>':''); }).join('');
+  if(repetidos) h+='<div class="mut">'+repetidos+' lançamento(s) já existiam e serão ignorados.</div>';
+  const vencidos=out.filter(l=>l.venc<hoje()).length;
+  if(vencidos) h+='<div class="warnbox" style="margin-top:8px">'+vencidos+' lançamento(s) com vencimento já passado. Entram <b>em aberto</b> (aparecem como vencidos) — marque como pagos/recebidos os que já foram.</div>';
+  if(temCartao) h+='<label class="f">As vendas no cartão são'+hq('fin_cartao')+'</label><div class="seg" id="ifn-cart">'+[['nota','Com nota'],['manual','Sem nota']].map(([k,t])=>'<button class="'+(IFN.origemCartao===k?'on':'')+'" onclick="IFN.origemCartao=\''+k+'\';segOn(\'ifn-cart\',this)">'+t+'</button>').join('')+'</div><div class="mut" style="margin-top:4px">Dá para trocar uma a uma depois.</div>';
+  h+='<div class="mfoot"><button class="btn" onclick="ifnGravar()">Importar '+out.length+' lançamento(s)</button><button class="btn sec" onclick="fecharModal()">Cancelar</button></div>';
+  $('ifn-corpo').innerHTML=h;
+}
+function ifnGravar(){
+  if(IFN.abas.some(a=>a.tipo==='cartao') && !IFN.origemCartao){ alert('Marque se as vendas no cartão são com nota ou sem nota.'); return; }
+  const {out}=ifnMontar(); if(!out.length){ fecharModal(); return; }
+  const lote={}; out.forEach(l=>{ const id=uid()+Math.random().toString(36).slice(2,6); lote[id]=Object.assign(l,{id}); });
+  salvarLote('fin', lote);
+  fecharModal(); sub.fin='lanc'; UI.finSit='abertos'; irPara('fin');
+  const semNome=out.filter(l=>l.forma==='Cartão'&&!l.pessoa).length;
+  setTimeout(()=>alert(out.length+' lançamento(s) importado(s).'+(semNome?'\n\n'+semNome+' parcela(s) de cartão estão sem o nome de quem pagou. Use o filtro "Cartão sem nome" em Lançamentos para completar — ao pôr o nome numa parcela, o app oferece aplicar às outras parcelas da mesma venda.':'')),80);
+}
+
+// =====================================================================
 // RENDER (só desenha — nunca salva)
 // =====================================================================
 let nav='home';
@@ -1423,15 +1520,17 @@ function vFin(){
   h+='<div class="acts" style="align-items:center"><button class="btn" onclick="abrirFin()">+ Lançamento</button>'+hq('fe_novo')+'</div>';
   if(sub.fin==='semana') h+=vFinSemana();
   else if(sub.fin==='lanc') h+=vFinLanc();
-  else h+='<div class="card"><h3>Importar arquivo do programa de notas</h3><div class="mut">Aguardando um arquivo de exemplo do seu programa de notas. Assim que eu tiver o modelo, este botão passa a ler o arquivo da semana e lança sozinho as notas e boletos a pagar e a receber, e as saídas de estoque com nota.</div></div>';
+  else h+='<div class="card"><h3>Planilha de contas a pagar e a receber'+hq('fin_impplan')+'</h3><div class="mut" style="margin-bottom:10px">Abas: a pagar · a receber cartão · a receber boletos. Reimportar não duplica.</div><button class="btn" onclick="abrirImportFin()">⬆ Importar planilha</button></div>'+
+    '<div class="card"><h3>Arquivo do programa de notas</h3><div class="mut">Aguardando um arquivo de exemplo do seu programa de notas. Assim que eu tiver o modelo, este botão passa a ler o arquivo da semana e lança sozinho as notas e boletos a pagar e a receber, e as saídas de estoque com nota.</div></div>';
   return h;
 }
 function finItem(l){
   const tag=l.origem==='nota'?'<span class="tag nota">nota</span>':'<span class="tag semnota">sem nota</span>';
   const st=l.pago?'<span class="tag pago">'+(l.tipo==='receber'?'recebido':'pago')+'</span>':(finVencido(l)?'<span class="tag venc">vencido</span>':'');
-  const forma=l.forma?(l.forma+(l.forma==='Cheque'&&l.cheque?' nº '+l.cheque:'')):'';
+  const forma=l.forma?(l.forma+(l.forma==='Cheque'&&l.cheque?' nº '+l.cheque:'')+(l.forma==='Boleto'&&l.boleto?' '+l.boleto:'')+(l.banco?' · '+l.banco:'')):'';
+  const semNome=l.forma==='Cartão'&&l.tipo==='receber'&&!l.pessoa;
   return '<div class="item" onclick="abrirFin(\''+l.id+'\')"><div class="grow"><div class="t">'+esc(l.descricao||'(sem descrição)')+'</div>'+
-    '<div class="s">'+tag+' '+st+' '+esc(l.pessoa||'')+(forma?' · '+esc(forma):'')+(l.nota?' · NF '+esc(l.nota):'')+'</div>'+
+    '<div class="s">'+tag+' '+st+' '+(semNome?'<span class="tag venc">sem nome</span> ':'')+esc(l.pessoa||'')+(forma?' · '+esc(forma):'')+(l.nota&&!(l.boleto&&l.boleto.startsWith(l.nota))?' · NF '+esc(l.nota):'')+'</div>'+
     '<div class="s">venc. '+fmtD(l.venc)+(l.pago&&l.dataPago?' · '+(l.tipo==='receber'?'recebido':'pago')+' '+fmtD(l.dataPago):'')+'</div></div>'+
     '<div class="v '+(l.tipo==='receber'?'pos':'neg')+'">'+(l.tipo==='receber'?'+':'−')+fmtR(l.valor)+
     (!l.pago?'<div><button class="btn sm sec" style="margin-top:4px" onclick="event.stopPropagation();marcarPago(\''+l.id+'\')">✓ '+(l.tipo==='receber'?'recebido':'pago')+'</button></div>':'')+'</div></div>';
@@ -1453,15 +1552,20 @@ function vFinLanc(){
   let L=finLista();
   if(UI.finTipo!=='todos') L=L.filter(l=>l.tipo===UI.finTipo);
   if(UI.finSit==='abertos') L=L.filter(l=>!l.pago); else if(UI.finSit==='pagos') L=L.filter(l=>l.pago); else if(UI.finSit==='vencidos') L=L.filter(finVencido);
+  else if(UI.finSit==='semnome') L=L.filter(l=>l.forma==='Cartão'&&l.tipo==='receber'&&!l.pessoa);
+  if(UI.finForma&&UI.finForma!=='todas') L=L.filter(l=>(l.forma||'')===UI.finForma);
+  if(UI.finBanco&&UI.finBanco!=='todos') L=L.filter(l=>(l.banco||'')===UI.finBanco);
   const b=UI.finBusca.toLowerCase().trim();
-  if(b) L=L.filter(l=>((l.descricao||'')+' '+(l.pessoa||'')+' '+(l.nota||'')+' '+(l.cheque||'')).toLowerCase().includes(b));
+  if(b) L=L.filter(l=>((l.descricao||'')+' '+(l.pessoa||'')+' '+(l.nota||'')+' '+(l.cheque||'')+' '+(l.boleto||'')+' '+(l.banco||'')).toLowerCase().includes(b));
   L.sort((a,b)=>(a.venc||'').localeCompare(b.venc||''));
   const tr=L.filter(l=>l.tipo==='receber').reduce((s,l)=>s+(+l.valor||0),0), tp=L.filter(l=>l.tipo==='pagar').reduce((s,l)=>s+(+l.valor||0),0);
   let h='<div class="card"><div class="g2"><div><label class="f">Tipo</label><select onchange="setUI(\'finTipo\',this.value)">'+
     [['todos','Todos'],['receber','A receber'],['pagar','A pagar']].map(([k,t])=>'<option value="'+k+'"'+(UI.finTipo===k?' selected':'')+'>'+t+'</option>').join('')+'</select></div>'+
     '<div><label class="f">Situação</label><select onchange="setUI(\'finSit\',this.value)">'+
-    [['abertos','Em aberto'],['vencidos','Vencidos'],['pagos','Pagos / recebidos'],['todos','Todos']].map(([k,t])=>'<option value="'+k+'"'+(UI.finSit===k?' selected':'')+'>'+t+'</option>').join('')+'</select></div></div>'+
-    '<label class="f">Buscar (descrição, cliente/fornecedor, nº nota ou cheque)</label><input value="'+esc(UI.finBusca)+'" onchange="setUI(\'finBusca\',this.value)" placeholder="buscar…"></div>';
+    [['abertos','Em aberto'],['vencidos','Vencidos'],['pagos','Pagos / recebidos'],['semnome','Cartão sem nome'],['todos','Todos']].map(([k,t])=>'<option value="'+k+'"'+(UI.finSit===k?' selected':'')+'>'+t+'</option>').join('')+'</select></div></div>'+
+    '<div class="g2"><div><label class="f">Forma</label><select onchange="setUI(\'finForma\',this.value)">'+['todas','Boleto','Cartão','Dinheiro','Cheque','PIX','Transferência'].map(f=>'<option value="'+f+'"'+((UI.finForma||'todas')===f?' selected':'')+'>'+(f==='todas'?'Todas':f)+'</option>').join('')+'</select></div>'+
+    '<div><label class="f">Banco (boletos)</label><select onchange="setUI(\'finBanco\',this.value)">'+['todos'].concat(Array.from(new Set(finLista().map(l=>l.banco).filter(Boolean))).sort()).map(f=>'<option value="'+esc(f)+'"'+((UI.finBanco||'todos')===f?' selected':'')+'>'+(f==='todos'?'Todos':esc(f))+'</option>').join('')+'</select></div></div>'+
+    '<label class="f">Buscar (descrição, cliente/fornecedor, nº nota, boleto ou cheque)</label><input value="'+esc(UI.finBusca)+'" onchange="setUI(\'finBusca\',this.value)" placeholder="buscar…"></div>';
   h+='<div class="tot"><div><small>Receber</small><b class="pos">'+fmtR(tr)+'</b></div><div><small>Pagar</small><b class="neg">'+fmtR(tp)+'</b></div><div><small>Itens</small><b>'+L.length+'</b></div></div>';
   h+='<div class="card">'+(L.length?L.map(finItem).join(''):'<div class="empty">Nenhum lançamento</div>')+'</div>';
   return h;
@@ -1640,6 +1744,8 @@ function abrirFin(id){
     '<div class="g2"><div><label class="f">Forma'+hq('fe_forma')+'</label><select id="fe-forma" onchange="feVis()">'+formas.map(f=>'<option'+(l.forma===f?' selected':'')+'>'+f+'</option>').join('')+'</select></div>'+
     (id?'<div></div>':'<div><label class="f">Parcelas (mensais)'+hq('fe_valor')+'</label><input id="fe-parc" inputmode="numeric" value="1"></div>')+'</div>'+
     '<div class="g2" id="fe-cheq"><div><label class="f">Nº do cheque'+hq('fe_cheque')+'</label><input id="fe-cheque" value="'+esc(l.cheque||'')+'"></div><div><label class="f">Banco / emitente</label><input id="fe-banco" value="'+esc(l.banco||'')+'"></div></div>'+
+    '<div class="g2" id="fe-bol"><div><label class="f">Nº do boleto</label><input id="fe-boleto" value="'+esc(l.boleto||'')+'"></div><div><label class="f">Banco</label><input id="fe-bbanco" list="dl-bancos" value="'+esc(l.forma==='Boleto'?(l.banco||''):'')+'"><datalist id="dl-bancos">'+Array.from(new Set(finLista().map(x=>x.banco).filter(Boolean).concat(['Sicredi','Caixa']))).map(b=>'<option value="'+esc(b)+'">').join('')+'</datalist></div></div>'+
+    (l.grupo?'<div class="infobox" style="margin-top:10px">Parcela de uma venda no cartão com '+finLista().filter(x=>x.grupo===l.grupo).length+' parcelas. Ao mudar o nome, o app oferece aplicar a todas.</div>':'')+
     '<div id="fe-nf"><label class="f">Nº da nota'+hq('fe_nota')+'</label><input id="fe-nota" value="'+esc(l.nota||'')+'"></div>'+
     '<label class="f">Observação</label><input id="fe-obs" value="'+esc(l.obs||'')+'">'+
     '<label class="f"><input type="checkbox" id="fe-pago" style="width:auto" '+(l.pago?'checked':'')+' onchange="$(\'fe-dp\').style.display=this.checked?\'\':\'none\'"> Já foi pago / recebido'+hq('fe_pago')+'</label>'+
@@ -1648,15 +1754,25 @@ function abrirFin(id){
   feVis();
 }
 function segOn(id,btn){ document.querySelectorAll('#'+id+' button').forEach(b=>b.classList.toggle('on',b===btn)); }
-function feVis(){ $('fe-cheq').style.display=$('fe-forma').value==='Cheque'?'':'none'; $('fe-nf').style.display=FE.origem==='nota'?'':'none'; }
+function feVis(){ $('fe-cheq').style.display=$('fe-forma').value==='Cheque'?'':'none'; $('fe-bol').style.display=$('fe-forma').value==='Boleto'?'':'none'; $('fe-nf').style.display=FE.origem==='nota'?'':'none'; }
 function salvarFin(){
   const l=FE, val=parseNum($('fe-val').value);
   if(!(val>0)){ alert('Informe o valor.'); return; }
   const venc=$('fe-venc').value; if(!venc){ alert('Informe o vencimento.'); return; }
   const base={tipo:l.tipo, origem:l.origem, descricao:$('fe-desc').value.trim(), pessoa:$('fe-pess').value.trim(), valor:val, forma:$('fe-forma').value,
-    cheque:$('fe-forma').value==='Cheque'?$('fe-cheque').value.trim():'', banco:$('fe-forma').value==='Cheque'?$('fe-banco').value.trim():'',
+    cheque:$('fe-forma').value==='Cheque'?$('fe-cheque').value.trim():'', banco:$('fe-forma').value==='Cheque'?$('fe-banco').value.trim():($('fe-forma').value==='Boleto'?$('fe-bbanco').value.trim():''),
+    boleto:$('fe-forma').value==='Boleto'?$('fe-boleto').value.trim():'',
     nota:l.origem==='nota'?$('fe-nota').value.trim():'', obs:$('fe-obs').value.trim(), pago:$('fe-pago').checked, dataPago:$('fe-pago').checked?($('fe-dpag').value||hoje()):''};
-  if(l.id){ salvar('fin', l.id, Object.assign({}, S.fin[l.id], base, {id:l.id, venc})); }
+  if(l.id){
+    const antes=S.fin[l.id]||{};
+    salvar('fin', l.id, Object.assign({}, antes, base, {id:l.id, venc}));
+    // venda no cartão em parcelas: o nome vale para todas
+    if(antes.grupo && base.pessoa && base.pessoa!==(antes.pessoa||'')){
+      const outras=finLista().filter(x=>x.grupo===antes.grupo && x.id!==l.id && x.pessoa!==base.pessoa);
+      if(outras.length && confirm('Aplicar "'+base.pessoa+'" também às outras '+outras.length+' parcela(s) desta venda no cartão?'))
+        outras.forEach(x=>salvar('fin', x.id, Object.assign({}, x, {pessoa:base.pessoa})));
+    }
+  }
   else{
     const n=Math.max(1, parseInt(($('fe-parc')||{}).value)||1);
     for(let i=0;i<n;i++){
@@ -2041,7 +2157,7 @@ function pdfOrcamento(o, w){
 function pdfSemanaFin(){
   const w=finSemana(UI.finSem);
   const tab=(lista)=>lista.length?'<table class="rl"><thead><tr><th>Venc.</th><th>Descrição</th><th>Cliente / fornecedor</th><th>Forma</th><th>Origem</th><th class="r">Valor</th></tr></thead><tbody>'+
-    lista.sort((a,b)=>(a.venc||'').localeCompare(b.venc||'')).map(l=>'<tr><td>'+fmtD(l.venc)+'</td><td>'+esc(l.descricao||'')+(l.pago?' <span class="sm">('+(l.tipo==='receber'?'recebido':'pago')+' '+fmtD(l.dataPago)+')</span>':'')+'</td><td>'+esc(l.pessoa||'')+'</td><td>'+esc((l.forma||'')+(l.cheque?' nº '+l.cheque:''))+'</td><td>'+(l.origem==='nota'?'Nota '+esc(l.nota||''):'Sem nota')+'</td><td class="r">'+fmtR(l.valor)+'</td></tr>').join('')+'</tbody></table>':'<div class="sm" style="margin-bottom:8px">Nada.</div>';
+    lista.sort((a,b)=>(a.venc||'').localeCompare(b.venc||'')).map(l=>'<tr><td>'+fmtD(l.venc)+'</td><td>'+esc(l.descricao||'')+(l.pago?' <span class="sm">('+(l.tipo==='receber'?'recebido':'pago')+' '+fmtD(l.dataPago)+')</span>':'')+'</td><td>'+esc(l.pessoa||'')+'</td><td>'+esc((l.forma||'')+(l.cheque?' nº '+l.cheque:'')+(l.boleto?' '+l.boleto:'')+(l.banco?' · '+l.banco:''))+'</td><td>'+(l.origem==='nota'?'Nota '+esc(l.nota||''):'Sem nota')+'</td><td class="r">'+fmtR(l.valor)+'</td></tr>').join('')+'</tbody></table>':'<div class="sm" style="margin-bottom:8px">Nada.</div>';
   const sub=(lista,t,o)=>lista.filter(l=>l.tipo===t&&(o==='nota'?l.origem==='nota':l.origem!=='nota')).reduce((s,l)=>s+(+l.valor||0),0);
   let h=cabecalho('FLUXO DA SEMANA', '', [['Semana',fmtDc(w.ini)+' a '+fmtD(w.fim)],['Emitido em',fmtD(hoje())]]);
   h+='<div class="sum"><div><span>A receber na semana</span><b class="pos">'+fmtR(w.rec)+'</b></div><div class="sm"><span>com nota '+fmtR(sub(w.prev,'receber','nota'))+' · sem nota '+fmtR(sub(w.prev,'receber','sem'))+'</span></div>'+
