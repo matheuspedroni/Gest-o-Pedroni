@@ -176,6 +176,11 @@ body.arrastando{user-select:none;-webkit-user-select:none;overflow-anchor:none}
 .ec.drop-on::after,.cg.drop-on::after{content:'juntar na mesma carga';display:block;font-size:.7rem;color:var(--ok);font-weight:700;margin-top:4px}
 #toast{position:fixed;left:12px;right:12px;bottom:78px;z-index:400;background:var(--surf3);border:1px solid var(--rebar);border-radius:11px;padding:10px 12px;display:none;align-items:center;gap:10px;font-size:.86rem;max-width:600px;margin:0 auto;box-shadow:0 8px 24px rgba(0,0,0,.5)}
 #toast.on{display:flex}#toast span{flex:1}
+/* seleção e cheques */
+.selwrap{position:sticky;top:59px;z-index:30;margin:-4px -14px 10px;padding:0 14px}
+.selbar{background:var(--surf2);border:1px solid var(--rebar);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;box-shadow:0 6px 20px rgba(0,0,0,.4)}
+.chk{width:22px;height:22px;border-radius:6px;border:2px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:800;color:#fff;flex-shrink:0}
+.item.selon{background:var(--rebar-dim)}.item.selon .chk{background:var(--rebar);border-color:var(--rebar)}
 </style>
 </head>
 <body>
@@ -208,7 +213,7 @@ body.arrastando{user-select:none;-webkit-user-select:none;overflow-anchor:none}
 // Firebase: mesmo projeto do FROTA e do motor (gestao-de-frota-pedroni),
 // dados no ramo /gestao. Lê do motor: custos/mp/produtos e custos/mo/prodReal.
 // =====================================================================
-const VERSAO = 'v15';
+const VERSAO = 'v17';
 const firebaseConfig = {
   apiKey: "AIzaSyBqX8iLAtPTPHMIIHEBg3sGsDPVdHKq24U",
   authDomain: "gestao-de-frota-pedroni.firebaseapp.com",
@@ -286,7 +291,7 @@ function fmtDc(iso){ if(!iso) return '—'; const [y,m,d]=iso.split('-'); return
 const numOrc = n => String(n||0).padStart(4,'0');
 
 // ---------- dados ----------
-const COLS=['config','clientes','composicoes','precos','orcamentos','estoqueInicio','movs','fin','entregas','cargas','revenda','compras','fornecedores'];
+const COLS=['config','clientes','composicoes','precos','orcamentos','estoqueInicio','movs','fin','entregas','cargas','revenda','compras','fornecedores','fixas'];
 const S={}; COLS.forEach(c=>S[c]={});
 const EXT={produtos:null, prodReal:{}};
 
@@ -388,22 +393,27 @@ function saldos(){
 }
 
 // ---------- financeiro ----------
-function finLista(){ return Object.values(S.fin).filter(Boolean); }
+// lançamentos que valem nas contas (sem os quitados com cheque e os cheques devolvidos, que foram substituídos)
+function finLista(){ return Object.values(S.fin).filter(l=>l&&!l.substituido); }
+function finTodos(){ return Object.values(S.fin).filter(Boolean); }
 function finVencido(l){ return !l.pago && l.venc && l.venc < hoje(); }
-function finSemana(ini){
-  const fim=addDias(ini,6), L=finLista();
-  const prev=L.filter(l=>l.venc>=ini && l.venc<=fim);
-  const venc=L.filter(l=>!l.pago && l.venc && l.venc<ini);
-  const real=L.filter(l=>l.pago && l.dataPago>=ini && l.dataPago<=fim);
-  const soma=(a,t)=>a.filter(l=>l.tipo===t).reduce((s,l)=>s+(Number(l.valor)||0),0);
-  return {ini,fim,prev,venc,real,
-    rec:soma(prev,'receber'), pag:soma(prev,'pagar'),
-    recV:soma(venc,'receber'), pagV:soma(venc,'pagar'),
-    recR:soma(real,'receber'), pagR:soma(real,'pagar')};
-}
-
 // ---------- AJUDAS ("?") ----------
 const AJUDAS={
+ fin_parcial:{t:'Pagamento parcial',c:'<p>Se o cliente pagou só uma parte (ex.: devia R$ 1.000 e pagou R$ 850), informe o valor recebido: os <b>R$ 850 ficam quitados</b> nessa data e os <b>R$ 150 continuam em aberto</b> num lançamento "(restante)", com o mesmo vencimento.</p><p>Vale também para contas a pagar. Os dois ficam marcados como <b>parcial</b>.</p>'},
+ fin_recjunto:{t:'Várias contas de uma vez',c:'<p>Toque em <b>☐ Selecionar vários</b>, marque as vendas (dica: busque o nome do cliente e use "Selecionar todos os listados").</p><p><b>Receber com cheques</b>: informe os cheques (nº, banco, valor, bom para). As vendas ficam <b>quitadas com cheque</b> e cada cheque vai para a carteira até compensar.</p><p><b>Receber junto</b>: um pagamento só (PIX, dinheiro…) para várias vendas.</p><div class="ex">Se o total pago for menor, as vendas são quitadas pela ordem de vencimento e a que não fechar fica com o restante em aberto.</div>'},
+ fin_cheques:{t:'Carteira de cheques',c:'<p>Todos os cheques recebidos e em que situação estão. Toque num cheque para depositar, marcar como compensado, repassar a um fornecedor ou marcar como devolvido.</p><p>O cheque só conta como <b>dinheiro recebido</b> quando é compensado (ou repassado).</p>'},
+ ch_bompara:{t:'Bom para',c:'<p>A data combinada para depositar o cheque (pré-datado). O cheque fica a receber nessa data, e é por ela que aparece no relatório.</p>'},
+ ch_carteira:{t:'Em carteira',c:'<p>O cheque está <b>com você</b>, esperando a data do "bom para". Ainda não é dinheiro: aparece como a receber na data do bom para.</p><p>Quando a data chega, aparece "pode depositar".</p>'},
+ ch_depositado:{t:'Depositado',c:'<p>Você depositou o cheque no banco e está <b>esperando compensar</b> (normalmente 1 a 2 dias úteis). Ainda não conta como recebido.</p>'},
+ ch_compensado:{t:'Compensado',c:'<p>O dinheiro <b>entrou na conta</b>. Conta como recebido na data da compensação.</p>'},
+ ch_repassado:{t:'Repassado',c:'<p>Você usou o cheque para <b>pagar um fornecedor</b>. O app fecha os dois lados na mesma data: o cheque como recebido e a conta do fornecedor como paga (forma "Cheque de terceiro"). O saldo não muda, mas fica registrado de quem veio e para quem foi.</p><p>Se o cheque for menor que a conta, o resto da conta continua em aberto; se for maior, a diferença fica anotada como crédito com o fornecedor.</p>'},
+ ch_devolvido:{t:'Devolvido',c:'<p>O cheque <b>voltou</b> (sem fundo, sustado…). O valor volta a ficar em aberto com o cliente, num lançamento "Cheque devolvido" para cobrar.</p><p>Se o cheque tinha sido <b>repassado</b>, a conta com o fornecedor também volta para em aberto, porque ele vai cobrar de novo.</p>'},
+ ch_situacoes:{t:'Situações do cheque',c:'<p><b>Em carteira</b>: com você, até o bom para. <b>Depositado</b>: no banco, aguardando compensar. <b>Compensado</b>: dinheiro na conta. <b>Repassado</b>: usado para pagar um fornecedor. <b>Devolvido</b>: voltou; o valor volta a ser cobrado do cliente.</p>'},
+ fin_rel:{t:'Relatório',c:'<p>Escolha <b>Semana</b> ou <b>Mês</b> e navegue com ◀ ▶. Mostra previsto × realizado, gastos por categoria (fornecedores, salários, encargos, impostos), recebimentos por forma e banco, com/sem nota, a comparação com os períodos anteriores e a lista de lançamentos.</p><p>O botão gera o PDF com a sua logo.</p>'},
+ fin_prevreal:{t:'Previsto × realizado',c:'<p><b>Previsto</b>: tudo que vence no período. <b>Realizado</b>: o que foi de fato pago/recebido no período (pela data em que você marcou ✓).</p><p>A linha de baixo mostra quanto do que vencia no período já foi quitado.</p>'},
+ fin_cat:{t:'Categoria do gasto',c:'<p>Separa as contas a pagar em <b>Fornecedores</b>, <b>Salários</b>, <b>Encargos</b> (FGTS, INSS, IRRF da folha), <b>Impostos</b> (ICMS, PIS/COFINS, IRPJ/CSLL) e <b>Outras despesas</b>. O relatório soma cada uma.</p>'},
+ fin_comp:{t:'Comparação',c:'<p>O realizado do período atual e dos 5 anteriores: barra verde = recebido, vermelha = pago; à direita, o saldo.</p>'},
+ fin_fixas:{t:'Contas fixas',c:'<p>Salários, pró-labore, FGTS, INSS, IRRF, ICMS, PIS/COFINS, IRPJ/CSLL, contador… Cadastre cada uma com o dia de vencimento e o valor previsto.</p><p>Todo mês, toque em <b>Gerar contas do mês</b>: elas entram como a pagar (não duplica se tocar de novo). Quando chegar a guia, ajuste o valor real no lançamento.</p><div class="ex">Os dias sugeridos são os usuais — confirme os das guias com o contador.</div>'},
  fin_impplan:{t:'Importar planilha de contas',c:'<p>Lê a planilha com três abas: <b>a pagar</b> (vencimento, nota, fornecedor, valor), <b>a receber cartão</b> (data e valor) e <b>a receber boletos</b> (vencimento, valor, nº do boleto, cliente e banco).</p><p>Pode importar de novo sempre que atualizar a planilha: o que já foi lançado (mesmo vencimento, valor e nota/boleto) <b>não duplica</b>.</p><div class="ex">No cartão, parcelas de mesmo valor em meses seguidos viram uma venda só: ponha o nome de quem pagou numa parcela e o app aplica às outras.</div>'},
  fin_cartao:{t:'Cartão com ou sem nota',c:'<p>A planilha do cartão não diz se a venda teve nota. Escolha o que vale para a maioria; depois dá para trocar uma a uma no lançamento.</p>'},
  orc_avulso:{t:'Item digitável',c:'<p>Para peças fora do padrão que não vale a pena cadastrar (ex.: uma laje com medida especial). Você escreve a descrição, a quantidade e o preço.</p><p>Sai no PDF normalmente, mas <b>não mexe no estoque</b> (não é um produto cadastrado).</p>'},
@@ -1420,7 +1430,7 @@ async function ifnLer(inp){
 function _chaveFin(l){ return [l.tipo, l.venc, Math.round((+l.valor||0)*100), l.boleto||l.nota||'', l.forma==='Cartão'?'c':''].join('|'); }
 function ifnMontar(){
   // conta quantas vezes cada lançamento já existe (duas vendas iguais no mesmo dia são duas linhas, não duplicata)
-  const exist={}; finLista().forEach(l=>{ const k=_chaveFin(l); exist[k]=(exist[k]||0)+1; });
+  const exist={}; finTodos().forEach(l=>{ const k=_chaveFin(l); exist[k]=(exist[k]||0)+1; });
   const out=[]; let repetidos=0;
   IFN.abas.forEach(a=>a.linhas.forEach(l=>{
     let d;
@@ -1459,11 +1469,411 @@ function ifnGravar(){
 }
 
 // =====================================================================
+// RELATÓRIO DO FINANCEIRO (semana ou mês) + CONTAS FIXAS (salários, encargos, impostos)
+// =====================================================================
+const CATS_PAGAR=['Fornecedores','Salários','Encargos','Impostos','Outras despesas'];
+function catDe(l){ return l.categoria || (l.tipo==='receber'?'Vendas':'Fornecedores'); }
+function periodoAtual(){ return UI.finPer==='mes' ? {ini:UI.finMes+'-01', fim:fimMes(UI.finMes)} : {ini:UI.finSem, fim:addDias(UI.finSem,6)}; }
+function fimMes(ym){ const [y,m]=ym.split('-').map(Number); return ym+'-'+String(new Date(y,m,0).getDate()).padStart(2,'0'); }
+function mesNome(ym){ const [y,m]=ym.split('-'); return ['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'][+m-1]+' de '+y; }
+function addMesYM(ym,n){ return addMeses(ym+'-01',n).slice(0,7); }
+function finPeriodo(ini,fim){
+  const L=finLista();
+  const prev=L.filter(l=>l.venc>=ini && l.venc<=fim);
+  const venc=L.filter(l=>!l.pago && l.venc && l.venc<ini);
+  const real=L.filter(l=>l.pago && l.dataPago>=ini && l.dataPago<=fim);
+  const soma=(a,t)=>a.filter(l=>!t||l.tipo===t).reduce((s,l)=>s+(Number(l.valor)||0),0);
+  return {ini,fim,prev,venc,real,soma,
+    rec:soma(prev,'receber'), pag:soma(prev,'pagar'), recV:soma(venc,'receber'), pagV:soma(venc,'pagar'), recR:soma(real,'receber'), pagR:soma(real,'pagar'),
+    // do que vencia no período, quanto já foi quitado
+    recPrevPago:soma(prev.filter(l=>l.pago),'receber'), pagPrevPago:soma(prev.filter(l=>l.pago),'pagar')};
+}
+function finSemana(ini){ return finPeriodo(ini, addDias(ini,6)); }
+// agrupa e soma: retorna [[chave, previsto, realizado]]
+function agrupa(w, tipo, chave){
+  const m={};
+  w.prev.filter(l=>l.tipo===tipo).forEach(l=>{ const k=chave(l)||'—'; (m[k]=m[k]||[0,0])[0]+=+l.valor||0; });
+  w.real.filter(l=>l.tipo===tipo).forEach(l=>{ const k=chave(l)||'—'; (m[k]=m[k]||[0,0])[1]+=+l.valor||0; });
+  return Object.keys(m).sort((a,b)=>(m[b][0]+m[b][1])-(m[a][0]+m[a][1])).map(k=>[k,m[k][0],m[k][1]]);
+}
+const _formaRot = l => (l.forma||'—')+(l.forma==='Boleto'&&l.banco?' · '+l.banco:'');
+const _notaRot = l => l.origem==='nota'?'Com nota':l.origem==='fixa'?'Contas fixas':'Sem nota';
+function periodosAnteriores(n){
+  const out=[];
+  for(let i=n;i>=0;i--){
+    let ini,fim,rot;
+    if(UI.finPer==='mes'){ const ym=addMesYM(UI.finMes,-i); ini=ym+'-01'; fim=fimMes(ym); rot=ym.slice(5)+'/'+ym.slice(2,4); }
+    else { ini=addDias(UI.finSem,-7*i); fim=addDias(ini,6); rot=fmtDc(ini); }
+    out.push(Object.assign(finPeriodo(ini,fim),{rot, atual:i===0}));
+  }
+  return out;
+}
+function tabelaGrupo(tit, linhas, cls){
+  if(!linhas.length) return '';
+  return '<div class="card"><h3>'+tit+'</h3><div class="prc" style="grid-template-columns:1fr 96px 96px;font-weight:700;color:var(--mut);font-size:11.5px"><span></span><span style="text-align:right">Previsto</span><span style="text-align:right">Realizado</span></div>'+
+    linhas.map(([k,p,r])=>'<div class="prc" style="grid-template-columns:1fr 96px 96px"><span>'+esc(k)+'</span><span style="text-align:right">'+fmtR(p)+'</span><b style="text-align:right" class="'+cls+'">'+fmtR(r)+'</b></div>').join('')+'</div>';
+}
+function vFinSemana(){
+  const mes=UI.finPer==='mes', {ini,fim}=periodoAtual(), w=finPeriodo(ini,fim);
+  let h='<div class="seg" style="margin-bottom:10px" id="fin-per">'+[['semana','Semana'],['mes','Mês']].map(([k,t])=>'<button class="'+((UI.finPer||'semana')===k?'on':'')+'" onclick="setUI(\'finPer\',\''+k+'\')">'+t+'</button>').join('')+'</div>';
+  h+='<div class="wk"><button class="btn sm sec" onclick="'+(mes?'setUI(\'finMes\',addMesYM(UI.finMes,-1))':'setUI(\'finSem\',addDias(UI.finSem,-7))')+'">◀</button><b>'+(mes?mesNome(UI.finMes):'Semana '+fmtD(ini)+' a '+fmtD(fim))+'</b><button class="btn sm sec" onclick="'+(mes?'setUI(\'finMes\',addMesYM(UI.finMes,1))':'setUI(\'finSem\',addDias(UI.finSem,7))')+'">▶</button></div>';
+  const atual=mes?(UI.finMes===hoje().slice(0,7)):(UI.finSem===inicioSemana(hoje()));
+  h+='<div class="acts"><button class="btn sec sm" onclick="pdfRelFin()">⎙ Relatório '+(mes?'do mês':'da semana')+' (PDF)</button>'+(!atual?'<button class="btn sec sm" onclick="'+(mes?'setUI(\'finMes\',hoje().slice(0,7))':'setUI(\'finSem\',inicioSemana(hoje()))')+'">'+(mes?'Mês atual':'Semana atual')+'</button>':'')+hq('fin_rel')+'</div>';
+  // resumo previsto × realizado
+  const pct=(a,b)=>b?Math.round(a/b*100)+'%':'—';
+  h+='<div class="card"><h3>Previsto × realizado'+hq('fin_prevreal')+'</h3>'+
+    '<div class="prc" style="grid-template-columns:1fr 96px 96px;font-weight:700;color:var(--mut);font-size:11.5px"><span></span><span style="text-align:right">Previsto</span><span style="text-align:right">Realizado</span></div>'+
+    '<div class="prc" style="grid-template-columns:1fr 96px 96px"><span>Receber</span><span style="text-align:right">'+fmtR(w.rec)+'</span><b style="text-align:right" class="pos">'+fmtR(w.recR)+'</b></div>'+
+    '<div class="prc" style="grid-template-columns:1fr 96px 96px"><span>Pagar</span><span style="text-align:right">'+fmtR(w.pag)+'</span><b style="text-align:right" class="neg">'+fmtR(w.pagR)+'</b></div>'+
+    '<div class="prc" style="grid-template-columns:1fr 96px 96px"><span><b>Saldo</b></span><b style="text-align:right">'+fmtR(w.rec-w.pag)+'</b><b style="text-align:right">'+fmtR(w.recR-w.pagR)+'</b></div>'+
+    '<div class="mut" style="margin-top:6px">Do que vencia no período: recebido '+pct(w.recPrevPago,w.rec)+' · pago '+pct(w.pagPrevPago,w.pag)+'</div></div>';
+  const chq=chequesLista().filter(l=>['carteira','depositado'].includes(chSt(l))).sort((a,b)=>(a.venc||'').localeCompare(b.venc||''));
+  if(chq.length) h+='<div class="card"><h3>Cheques a compensar'+hq('ch_carteira')+'<span class="r">'+fmtR(chq.reduce((s,l)=>s+(+l.valor||0),0))+'</span></h3>'+chq.slice(0,12).map(l=>'<div class="kv" style="font-size:12.5px">'+fmtD(l.venc)+' · '+esc(l.emitente||l.pessoa||'')+(l.cheque?' nº '+esc(l.cheque):'')+' '+chTag(l)+'<b>'+fmtR(l.valor)+'</b></div>').join('')+(chq.length>12?'<div class="mut">… e mais '+(chq.length-12)+' na aba Cheques</div>':'')+'</div>';
+  h+=tabelaGrupo('Gastos por categoria'+hq('fin_cat'), agrupa(w,'pagar',catDe), 'neg');
+  h+=tabelaGrupo('A receber por forma / banco', agrupa(w,'receber',_formaRot), 'pos');
+  h+=tabelaGrupo('A pagar por forma', agrupa(w,'pagar',l=>l.forma||'—'), 'neg');
+  h+=tabelaGrupo('A receber com / sem nota', agrupa(w,'receber',_notaRot), 'pos');
+  // comparação
+  const H=periodosAnteriores(mes?5:5), mx=Math.max(1,...H.map(p=>Math.max(p.recR,p.pagR)));
+  h+='<div class="card"><h3>Comparação — realizado'+hq('fin_comp')+'</h3>'+H.map(p=>'<div style="display:grid;grid-template-columns:46px 1fr 92px;gap:6px;align-items:center;margin:5px 0;font-size:12px'+(p.atual?';font-weight:700':'')+'"><span>'+p.rot+'</span>'+
+    '<div><div style="height:7px;border-radius:4px;background:var(--ok);width:'+(p.recR/mx*100)+'%"></div><div style="height:7px;border-radius:4px;background:var(--bad);width:'+(p.pagR/mx*100)+'%;margin-top:2px"></div></div>'+
+    '<span style="text-align:right" class="'+(p.recR-p.pagR>=0?'pos':'neg')+'">'+fmtR(p.recR-p.pagR)+'</span></div>').join('')+
+    '<div class="mut">verde = recebido · vermelho = pago · à direita, o saldo realizado</div></div>';
+  // listas
+  const bloco=(tit,lista,tot)=>'<div class="card"><h3>'+tit+'<span class="r">'+tot+'</span></h3>'+(lista.length?lista.sort((a,b)=>(a.venc||'').localeCompare(b.venc||'')).map(finItem).join(''):'<div class="empty">Nada neste período</div>')+'</div>';
+  h+=bloco('A receber no período', w.prev.filter(l=>l.tipo==='receber'), '<span class="pos">'+fmtR(w.rec)+'</span>');
+  h+=bloco('A pagar no período', w.prev.filter(l=>l.tipo==='pagar'), '<span class="neg">'+fmtR(w.pag)+'</span>');
+  if(w.venc.length) h+=bloco('Vencidos antes do período (em aberto)'+hq('fin_venc'), w.venc, '<span class="pos">+'+fmtR(w.recV)+'</span> <span class="neg">−'+fmtR(w.pagV)+'</span>');
+  return h;
+}
+function pdfRelFin(){
+  const mes=UI.finPer==='mes', {ini,fim}=periodoAtual(), w=finPeriodo(ini,fim);
+  const tabG=(tit,linhas)=>linhas.length?'<div class="sec">'+tit+'</div><table class="rl"><thead><tr><th></th><th class="r">Previsto</th><th class="r">Realizado</th></tr></thead><tbody>'+linhas.map(([k,p,r])=>'<tr><td>'+esc(k)+'</td><td class="r">'+fmtR(p)+'</td><td class="r"><b>'+fmtR(r)+'</b></td></tr>').join('')+'</tbody></table>':'';
+  const tab=(lista)=>lista.length?'<table class="rl"><thead><tr><th>Venc.</th><th>Descrição</th><th>Cliente / fornecedor</th><th>Categoria</th><th>Forma</th><th>Nota</th><th class="r">Valor</th></tr></thead><tbody>'+
+    lista.sort((a,b)=>(a.venc||'').localeCompare(b.venc||'')).map(l=>'<tr><td>'+fmtD(l.venc)+'</td><td>'+esc(l.descricao||'')+(l.pago?' <span class="sm">('+(l.tipo==='receber'?'recebido':'pago')+' '+fmtD(l.dataPago)+')</span>':'')+'</td><td>'+esc(l.pessoa||'')+'</td><td>'+esc(catDe(l))+'</td><td>'+esc((l.forma||'')+(l.cheque?' nº '+l.cheque:'')+(l.boleto?' '+l.boleto:'')+(l.banco?' · '+l.banco:''))+'</td><td>'+(l.origem==='nota'?esc(l.nota||'sim'):l.origem==='fixa'?'—':'sem nota')+'</td><td class="r">'+fmtR(l.valor)+'</td></tr>').join('')+'</tbody></table>':'<div class="sm" style="margin-bottom:8px">Nada.</div>';
+  let h=cabecalho(mes?'FINANCEIRO — MÊS':'FINANCEIRO — SEMANA', '', [[mes?'Mês':'Semana', mes?mesNome(UI.finMes):fmtDc(ini)+' a '+fmtD(fim)],['Emitido em',fmtD(hoje())]]);
+  h+='<div class="sec">Previsto × realizado</div><table class="rl"><thead><tr><th></th><th class="r">Previsto</th><th class="r">Realizado</th></tr></thead><tbody>'+
+    '<tr><td>Receber</td><td class="r">'+fmtR(w.rec)+'</td><td class="r pos"><b>'+fmtR(w.recR)+'</b></td></tr><tr><td>Pagar</td><td class="r">'+fmtR(w.pag)+'</td><td class="r neg"><b>'+fmtR(w.pagR)+'</b></td></tr>'+
+    '<tr><td><b>Saldo</b></td><td class="r"><b>'+fmtR(w.rec-w.pag)+'</b></td><td class="r"><b>'+fmtR(w.recR-w.pagR)+'</b></td></tr></tbody></table>';
+  const chq=chequesLista().filter(l=>['carteira','depositado'].includes(chSt(l))).sort((a,b)=>(a.venc||'').localeCompare(b.venc||''));
+  if(chq.length) h+='<div class="sec">Cheques a compensar ('+fmtR(chq.reduce((s,l)=>s+(+l.valor||0),0))+')</div><table class="rl"><thead><tr><th>Bom para</th><th>Emitente</th><th>Nº / banco</th><th>Situação</th><th class="r">Valor</th></tr></thead><tbody>'+chq.map(l=>'<tr><td>'+fmtD(l.venc)+'</td><td>'+esc(l.emitente||l.pessoa||'')+'</td><td>'+esc([l.cheque,l.banco].filter(Boolean).join(' · '))+'</td><td>'+(CH_ST[chSt(l)]||[''])[0]+'</td><td class="r">'+fmtR(l.valor)+'</td></tr>').join('')+'</tbody></table>';
+  h+=tabG('Gastos por categoria', agrupa(w,'pagar',catDe));
+  h+=tabG('A receber por forma / banco', agrupa(w,'receber',_formaRot));
+  h+=tabG('A pagar por forma', agrupa(w,'pagar',l=>l.forma||'—'));
+  h+=tabG('A receber com / sem nota', agrupa(w,'receber',_notaRot));
+  const H=periodosAnteriores(5);
+  h+='<div class="sec">Comparação — realizado</div><table class="rl"><thead><tr><th>'+(mes?'Mês':'Semana de')+'</th><th class="r">Recebido</th><th class="r">Pago</th><th class="r">Saldo</th></tr></thead><tbody>'+H.map(p=>'<tr'+(p.atual?' style="font-weight:700"':'')+'><td>'+p.rot+'</td><td class="r">'+fmtR(p.recR)+'</td><td class="r">'+fmtR(p.pagR)+'</td><td class="r '+(p.recR-p.pagR>=0?'pos':'neg')+'">'+fmtR(p.recR-p.pagR)+'</td></tr>').join('')+'</tbody></table>';
+  h+='<div class="sec">A receber no período</div>'+tab(w.prev.filter(l=>l.tipo==='receber'));
+  h+='<div class="sec">A pagar no período</div>'+tab(w.prev.filter(l=>l.tipo==='pagar'));
+  if(w.venc.length) h+='<div class="sec">Vencidos antes do período, em aberto (receber '+fmtR(w.recV)+' · pagar '+fmtR(w.pagV)+')</div>'+tab(w.venc);
+  abrirImpressao('Financeiro '+(mes?UI.finMes:fmtD(ini)), h+rodape());
+}
+function pdfSemanaFin(){ pdfRelFin(); }
+
+// ---------- contas fixas do mês ----------
+const FIXAS_SUGESTAO=[
+  ['Salários (folha)','Salários',5],['Pró-labore dos sócios','Salários',5],['Adiantamento salarial (vale)','Salários',20],
+  ['FGTS','Encargos',20],['INSS / DCTFWeb (GPS)','Encargos',20],['IRRF sobre folha (DARF)','Encargos',20],
+  ['ICMS','Impostos',12],['PIS / COFINS','Impostos',25],['IRPJ / CSLL (estimativa)','Impostos',30],['Contador','Outras despesas',10]];
+function vFixas(){
+  const L=Object.values(S.fixas||{}).filter(Boolean).sort((a,b)=>CATS_PAGAR.indexOf(a.categoria)-CATS_PAGAR.indexOf(b.categoria)||(+a.dia||0)-(+b.dia||0));
+  const ym=UI.fixMes||hoje().slice(0,7);
+  const gerados=finLista().filter(l=>l.fixa && l.competencia===ym);
+  let h='<div class="infobox">Salários, encargos e guias de impostos que se repetem todo mês. Cadastre uma vez e, a cada mês, toque em <b>Gerar contas do mês</b>: elas entram como <b>a pagar</b>, com o valor previsto — ajuste o valor real quando chegar a guia.</div>';
+  h+='<div class="acts" style="align-items:center"><button class="btn" onclick="abrirFixa()">+ Conta fixa</button>'+(L.length?'':'<button class="btn sec" onclick="sugerirFixas()">Usar sugestões</button>')+hq('fin_fixas')+'</div>';
+  h+='<div class="card"><div class="wk" style="margin-bottom:6px"><button class="btn sm sec" onclick="setUI(\'fixMes\',addMesYM(UI.fixMes||hoje().slice(0,7),-1))">◀</button><b>'+mesNome(ym)+'</b><button class="btn sm sec" onclick="setUI(\'fixMes\',addMesYM(UI.fixMes||hoje().slice(0,7),1))">▶</button></div>'+
+    '<div class="mut" style="margin-bottom:8px">'+gerados.length+' de '+L.filter(f=>f.ativo!==false).length+' conta(s) fixa(s) já lançada(s) neste mês.</div>'+
+    '<button class="btn ok" onclick="gerarFixas(\''+ym+'\')">Gerar contas de '+mesNome(ym)+'</button></div>';
+  let g=null, tot=0;
+  h+='<div class="card">'+(L.length?L.map(f=>{ let x=''; if(f.categoria!==g){ g=f.categoria; x+='<div class="grp">'+esc(g)+'</div>'; } if(f.ativo!==false) tot+=+f.valor||0;
+    const ja=gerados.find(l=>l.fixa===f.id);
+    return x+'<div class="item" onclick="abrirFixa(\''+f.id+'\')"><div class="grow"><div class="t">'+esc(f.nome)+(f.ativo===false?' <span class="tag ab">pausada</span>':'')+'</div><div class="s">todo dia '+f.dia+(f.forma?' · '+esc(f.forma):'')+(ja?' · <span class="tag pago">lançada em '+mesNome(ym).split(' ')[0]+'</span>':'')+'</div></div><div class="v neg">'+(f.valor?fmtR(f.valor):'<span class="mut">sem valor</span>')+'</div></div>'; }).join('')+
+    '<div class="kv" style="margin-top:8px;font-size:14px">Total previsto por mês<b class="neg">'+fmtR(tot)+'</b></div>':'<div class="empty">Nenhuma conta fixa. Toque em "Usar sugestões" para começar com salários, FGTS, INSS, impostos etc.</div>')+'</div>';
+  return h;
+}
+function sugerirFixas(){
+  const lote={}; FIXAS_SUGESTAO.forEach(([nome,categoria,dia],i)=>{ const id='fx'+uid()+i; lote[id]={id,nome,categoria,dia,valor:0,forma:categoria==='Salários'?'Transferência':'Boleto',ativo:true}; });
+  salvarLote('fixas', lote);
+  setTimeout(()=>alert('Sugestões adicionadas. Toque em cada uma para pôr o valor e conferir o dia de vencimento (confirme os dias das guias com o contador).'),60);
+}
+let FX=null;
+function abrirFixa(id){
+  FX=id?Object.assign({},S.fixas[id]):{id:null,nome:'',categoria:'Salários',dia:5,valor:0,forma:'Boleto',ativo:true};
+  abrirModal('<h2>'+(id?'Conta fixa':'Nova conta fixa')+'<button class="ico x" onclick="fecharModal()">✕</button></h2>'+
+    '<label class="f">Nome</label><input id="fx-nome" value="'+esc(FX.nome)+'" placeholder="ex.: FGTS, Salários, ICMS">'+
+    '<div class="g2"><div><label class="f">Categoria</label><select id="fx-cat">'+CATS_PAGAR.map(c=>'<option'+(FX.categoria===c?' selected':'')+'>'+c+'</option>').join('')+'</select></div>'+
+    '<div><label class="f">Dia do vencimento</label><input id="fx-dia" inputmode="numeric" value="'+(FX.dia||'')+'"></div></div>'+
+    '<div class="g2"><div><label class="f">Valor previsto (R$)</label><input id="fx-val" inputmode="decimal" value="'+(FX.valor?fmtV(FX.valor):'')+'"></div>'+
+    '<div><label class="f">Forma</label><select id="fx-forma">'+['Boleto','Transferência','PIX','Dinheiro','Débito automático'].map(f=>'<option'+(FX.forma===f?' selected':'')+'>'+f+'</option>').join('')+'</select></div></div>'+
+    '<label class="f"><input type="checkbox" id="fx-ativo" style="width:auto" '+(FX.ativo!==false?'checked':'')+'> Ativa (entra ao gerar as contas do mês)</label>'+
+    '<div class="mfoot"><button class="btn" onclick="salvarFixa()">Salvar</button><button class="btn sec" onclick="fecharModal()">Cancelar</button>'+(id?'<button class="btn bad" style="margin-left:auto" onclick="if(confirm(\'Excluir esta conta fixa? (o que já foi lançado no financeiro continua)\')){excluir(\'fixas\',FX.id);fecharModal()}">Excluir</button>':'')+'</div>');
+}
+function salvarFixa(){
+  const nome=$('fx-nome').value.trim(); if(!nome){ alert('Dê um nome.'); return; }
+  const dia=Math.min(31,Math.max(1,parseInt($('fx-dia').value)||1));
+  const id=FX.id||('fx'+uid());
+  salvar('fixas', id, Object.assign({}, FX, {id, nome, categoria:$('fx-cat').value, dia, valor:parseNum($('fx-val').value), forma:$('fx-forma').value, ativo:$('fx-ativo').checked}));
+  fecharModal();
+}
+function gerarFixas(ym){
+  const L=Object.values(S.fixas||{}).filter(f=>f&&f.ativo!==false);
+  const ja=new Set(finLista().filter(l=>l.fixa&&l.competencia===ym).map(l=>l.fixa));
+  const novos=L.filter(f=>!ja.has(f.id));
+  if(!novos.length){ alert('Todas as contas fixas de '+mesNome(ym)+' já estão lançadas.'); return; }
+  const semValor=novos.filter(f=>!(f.valor>0)).length;
+  if(!confirm('Lançar '+novos.length+' conta(s) fixa(s) a pagar em '+mesNome(ym)+'?'+(semValor?'\n\n'+semValor+' está(ão) sem valor previsto — entram com R$ 0,00 para você ajustar.':''))) return;
+  const ult=+fimMes(ym).slice(8), lote={};
+  novos.forEach((f,i)=>{ const id=uid()+'f'+i; const dia=String(Math.min(+f.dia||1,ult)).padStart(2,'0');
+    lote[id]={id, tipo:'pagar', origem:'fixa', categoria:f.categoria, descricao:f.nome+' — '+mesNome(ym).split(' ')[0], pessoa:'', valor:+f.valor||0, venc:ym+'-'+dia, forma:f.forma||'Boleto',
+      cheque:'', banco:'', nota:'', obs:'', pago:false, dataPago:'', criado:Date.now(), fixa:f.id, competencia:ym}; });
+  salvarLote('fin', lote);
+  setTimeout(()=>alert(novos.length+' conta(s) lançada(s) em '+mesNome(ym)+'. Elas aparecem em Lançamentos e no relatório; ajuste o valor real de cada guia quando chegar.'),60);
+}
+
+// =====================================================================
+// BAIXA (total ou parcial) · RECEBER VÁRIAS VENDAS JUNTO · CARTEIRA DE CHEQUES
+// Regras:
+//  • Baixa parcial: o lançamento é dividido — a parte paga fica quitada e o restante
+//    vira um lançamento novo em aberto ("… (restante)"), ligado ao original.
+//  • Vendas pagas com cheques: as vendas ficam "quitadas com cheque" (saem das contas,
+//    não contam como dinheiro) e cada cheque vira um a receber na data do "bom para".
+//  • Cheque: em carteira → depositado → compensado (entra como recebido)
+//            ou repassado (fecha também a conta do fornecedor) ou devolvido (reabre o cliente
+//            e, se tinha sido repassado, reabre a conta do fornecedor).
+// =====================================================================
+const CH_ST={carteira:['Em carteira','ab'],depositado:['Depositado','nota'],compensado:['Compensado','pago'],repassado:['Repassado','semnota'],devolvido:['Devolvido','venc']};
+function ehCheque(l){ return l && l.tipo==='receber' && l.forma==='Cheque'; }
+function chSt(l){ return l.chequeSt || (l.pago?'compensado':'carteira'); }
+function chTag(l){ const x=CH_ST[chSt(l)]||CH_ST.carteira; return '<span class="tag '+x[1]+'">'+x[0]+'</span>'; }
+const _r2 = v => Math.round((+v||0)*100)/100;
+function _isoDeBR(s){ const m=String(s||'').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); return m? m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0') : ''; }
+
+// divide um lançamento: devolve {parte, resto} (resto=null se cobriu tudo). Não salva a parte (quem chama decide).
+function dividirFin(l, valorParte){
+  const v=_r2(l.valor), p=_r2(Math.min(valorParte, v));
+  if(p>=v-0.004) return {parte:Object.assign({}, l), resto:null};
+  const restoId=uid()+'r';
+  const desc0=String(l.descricao||'').replace(/ \(restante\)$/,'');
+  const resto=Object.assign({}, l, {id:restoId, valor:_r2(v-p), descricao:desc0+' (restante)', pago:false, dataPago:'', parcialDe:l.parcialDe||l.id, criado:Date.now()});
+  const parte=Object.assign({}, l, {valor:p, restanteId:restoId, valorOriginal:l.valorOriginal||v});
+  return {parte, resto};
+}
+
+// ---------- baixa (✓ pago / recebido), total ou parcial ----------
+function marcarPago(id){
+  const l=S.fin[id]; if(!l) return;
+  if(ehCheque(l)){ abrirCheque(id); return; }
+  const rec=l.tipo==='receber';
+  abrirModal('<h2>'+(rec?'Receber':'Pagar')+hq('fin_parcial')+'<button class="ico x" onclick="fecharModal()">✕</button></h2>'+
+    '<div class="mut">'+esc(l.descricao||'')+(l.pessoa?' · '+esc(l.pessoa):'')+' · venc. '+fmtD(l.venc)+'</div>'+
+    '<div class="kv" style="font-size:15px;margin-top:6px">Valor em aberto<b>'+fmtR(l.valor)+'</b></div>'+
+    '<div class="g2"><div><label class="f">Data</label><input type="date" id="bx-data" value="'+hoje()+'"></div>'+
+    '<div><label class="f">Valor '+(rec?'recebido':'pago')+' (R$)</label><input id="bx-val" inputmode="decimal" value="'+fmtV(l.valor)+'" oninput="bxInfo()"></div></div>'+
+    '<label class="f">Forma</label><select id="bx-forma">'+['Dinheiro','PIX','Transferência','Boleto','Cartão','Cheque'].map(f=>'<option'+((l.forma||'Dinheiro')===f?' selected':'')+'>'+f+'</option>').join('')+'</select>'+
+    '<div class="mut" id="bx-info" style="margin-top:8px"></div>'+
+    '<div class="mfoot"><button class="btn ok" onclick="confirmarBaixa(\''+id+'\')">Confirmar</button><button class="btn sec" onclick="fecharModal()">Cancelar</button></div>');
+  window._bxL=l; bxInfo();
+}
+function bxInfo(){ const l=window._bxL, v=parseNum($('bx-val').value), r=_r2(l.valor-v);
+  $('bx-info').innerHTML = v<=0 ? '<span style="color:var(--warn)">Informe o valor.</span>' : r>0.004 ? 'Pagamento <b>parcial</b>: '+fmtR(v)+' fica quitado e <b>'+fmtR(r)+' continua em aberto</b> (mesmo vencimento).' : r<-0.004 ? '<span style="color:var(--warn)">Valor maior que o em aberto ('+fmtR(-r)+' a mais) — será registrado o valor total pago.</span>' : 'Quita o lançamento inteiro.'; }
+function confirmarBaixa(id){
+  const l=S.fin[id], v=parseNum($('bx-val').value), data=$('bx-data').value||hoje(), forma=$('bx-forma').value;
+  if(!(v>0)){ alert('Informe o valor.'); return; }
+  if(forma==='Cheque' && l.tipo==='receber'){ fecharModal(); UI.sel=new Set([id]); abrirRecJunto(true, v); return; }
+  if(v>l.valor+0.004){ salvar('fin', id, Object.assign({}, l, {pago:true, dataPago:data, forma, valor:_r2(v), obs:((l.obs?l.obs+' · ':'')+'valor previsto era '+fmtR(l.valor))})); fecharModal(); return; }
+  const {parte,resto}=dividirFin(l, v);
+  salvar('fin', id, Object.assign(parte, {pago:true, dataPago:data, forma}));
+  if(resto) salvar('fin', resto.id, resto);
+  fecharModal();
+  if(resto) setTimeout(()=>alert('Registrado '+fmtR(v)+'. Ficou em aberto '+fmtR(resto.valor)+' ("'+resto.descricao+'").'),60);
+}
+
+// ---------- seleção de vários lançamentos ----------
+function selToggle(id, ev){ if(ev) ev.stopPropagation(); UI.sel=UI.sel||new Set(); UI.sel.has(id)?UI.sel.delete(id):UI.sel.add(id); render(); }
+function selTodos(ids){ UI.sel=new Set(ids); render(); }
+function selSair(){ UI.selMode=false; UI.sel=new Set(); render(); }
+function selBarra(){
+  const ids=[...(UI.sel||[])].filter(i=>S.fin[i]); const L=ids.map(i=>S.fin[i]);
+  const tot=L.reduce((s,l)=>s+(+l.valor||0),0), rec=L.every(l=>l.tipo==='receber'), pag=L.every(l=>l.tipo==='pagar');
+  return '<div class="selbar"><div><b>'+L.length+' selecionado(s)</b> · '+fmtR(tot)+'</div><div class="row">'+
+    (L.length&&rec?'<button class="btn sm" onclick="abrirRecJunto(true)">Receber com cheques</button><button class="btn sm sec" onclick="abrirRecJunto(false)">Receber junto (PIX, dinheiro…)</button>':'')+
+    (L.length&&pag?'<button class="btn sm sec" onclick="abrirRecJunto(false)">Pagar junto</button>':'')+
+    (L.length&&!rec&&!pag?'<span class="mut">selecione só a receber ou só a pagar</span>':'')+
+    '<button class="btn sm sec" onclick="selSair()">Sair</button>'+hq('fin_recjunto')+'</div></div>';
+}
+
+// ---------- receber/pagar várias juntas ----------
+let RJ=null;
+function abrirRecJunto(comCheque, valorFixo){
+  const L=[...(UI.sel||[])].map(i=>S.fin[i]).filter(l=>l&&!l.pago).sort((a,b)=>(a.venc||'').localeCompare(b.venc||''));
+  if(!L.length){ alert('Selecione lançamentos em aberto.'); return; }
+  const tot=_r2(L.reduce((s,l)=>s+(+l.valor||0),0)), rec=L[0].tipo==='receber';
+  const pessoa=[...new Set(L.map(l=>l.pessoa).filter(Boolean))].join(', ');
+  RJ={ids:L.map(l=>l.id), tot, rec, cheque:!!comCheque, pessoa, cheques:[{num:'',banco:'',emitente:pessoa,valor:valorFixo||tot,bom:hoje()}], valor:valorFixo||tot, forma:'PIX', data:hoje()};
+  rjRender();
+}
+function rjRender(){
+  const r=RJ, L=r.ids.map(i=>S.fin[i]);
+  let h='<h2>'+(r.cheque?'Receber com cheques':(r.rec?'Receber junto':'Pagar junto'))+hq(r.cheque?'fin_cheques':'fin_recjunto')+'<button class="ico x" onclick="fecharModal()">✕</button></h2>';
+  h+='<div class="card" style="margin:8px 0;padding:10px"><div class="mut" style="margin-bottom:4px">'+L.length+' lançamento(s)'+(r.pessoa?' · '+esc(r.pessoa):'')+'</div>'+L.map(l=>'<div class="kv" style="font-size:12.5px">'+fmtD(l.venc)+' · '+esc(l.descricao||'')+'<b>'+fmtR(l.valor)+'</b></div>').join('')+'<div class="kv" style="font-size:15px;border-top:1px solid var(--line);margin-top:4px;padding-top:5px">Total<b>'+fmtR(r.tot)+'</b></div></div>';
+  if(r.cheque){
+    h+='<div class="grp">Cheques</div>'+r.cheques.map((c,k)=>'<div class="oel"><div class="nm"><span>Cheque '+(k+1)+'</span>'+(r.cheques.length>1?'<button class="btn sm sec" onclick="RJ.cheques.splice('+k+',1);rjRender()">✕</button>':'')+'</div>'+
+      '<div class="g2"><div><label class="f">Nº do cheque</label><input value="'+esc(c.num)+'" oninput="RJ.cheques['+k+'].num=this.value"></div><div><label class="f">Banco</label><input value="'+esc(c.banco)+'" oninput="RJ.cheques['+k+'].banco=this.value"></div></div>'+
+      '<div class="g2"><div><label class="f">Valor (R$)</label><input inputmode="decimal" value="'+(c.valor?fmtV(c.valor):'')+'" oninput="RJ.cheques['+k+'].valor=parseNum(this.value);rjTot()"></div><div><label class="f">Bom para'+hq('ch_bompara')+'</label><input type="date" value="'+c.bom+'" onchange="RJ.cheques['+k+'].bom=this.value"></div></div>'+
+      '<label class="f">Emitente (de quem é o cheque)</label><input value="'+esc(c.emitente)+'" oninput="RJ.cheques['+k+'].emitente=this.value"></div>').join('')+
+      '<button class="btn sm sec" onclick="RJ.cheques.push({num:\'\',banco:RJ.cheques[RJ.cheques.length-1].banco,emitente:RJ.cheques[0].emitente,valor:0,bom:addMeses(RJ.cheques[RJ.cheques.length-1].bom,1)});rjDivide();rjRender()">+ cheque</button> <button class="btn sm sec" onclick="rjDivide(true);rjRender()">Dividir o total igual</button>';
+  }else{
+    h+='<div class="g3"><div><label class="f">Data</label><input type="date" value="'+r.data+'" onchange="RJ.data=this.value"></div><div><label class="f">Valor (R$)</label><input inputmode="decimal" value="'+fmtV(r.valor)+'" oninput="RJ.valor=parseNum(this.value);rjTot()"></div><div><label class="f">Forma</label><select onchange="RJ.forma=this.value">'+['PIX','Dinheiro','Transferência','Boleto','Cartão'].map(f=>'<option'+(r.forma===f?' selected':'')+'>'+f+'</option>').join('')+'</select></div></div>';
+  }
+  h+='<div class="totbox" id="rj-tot"></div>';
+  h+='<div class="mfoot"><button class="btn ok" onclick="rjConfirmar()">Confirmar</button><button class="btn sec" onclick="fecharModal()">Cancelar</button></div>';
+  abrirModal(h); rjTot();
+}
+function rjDivide(forca){ const n=RJ.cheques.length; if(!forca && n<2) return; const base=Math.floor(RJ.tot/n*100)/100; RJ.cheques.forEach((c,i)=>c.valor=i===n-1?_r2(RJ.tot-base*(n-1)):base); }
+function rjTot(){
+  const r=RJ, pago=r.cheque?_r2(r.cheques.reduce((s,c)=>s+(+c.valor||0),0)):_r2(r.valor), dif=_r2(r.tot-pago);
+  $('rj-tot').innerHTML='<div class="kv">Total das contas<b>'+fmtR(r.tot)+'</b></div><div class="kv">'+(r.cheque?'Soma dos cheques':'Valor '+(r.rec?'recebido':'pago'))+'<b>'+fmtR(pago)+'</b></div>'+
+    (dif>0.004?'<div class="kv big">Fica em aberto<b class="neg">'+fmtR(dif)+'</b></div><div class="mut">As contas são quitadas pela ordem de vencimento; a que não fechar fica com o restante em aberto.</div>':
+     dif<-0.004?'<div class="kv big">A mais<b style="color:var(--warn)">'+fmtR(-dif)+'</b></div><div class="mut">A diferença fica anotada como crédito do cliente/fornecedor.</div>':'<div class="kv big">Fecha certinho<b class="pos">✓</b></div>');
+}
+function rjConfirmar(){
+  const r=RJ, L=r.ids.map(i=>S.fin[i]).filter(Boolean).sort((a,b)=>(a.venc||'').localeCompare(b.venc||''));
+  let disponivel = r.cheque ? _r2(r.cheques.reduce((s,c)=>s+(+c.valor||0),0)) : _r2(r.valor);
+  if(!(disponivel>0)){ alert('Informe o valor.'); return; }
+  if(r.cheque && r.cheques.some(c=>!(c.valor>0)||!c.bom)){ alert('Cada cheque precisa de valor e "bom para".'); return; }
+  const chIds = r.cheque ? r.cheques.map(()=>uid()+'c') : [];
+  const quitadas=[]; const excedente=_r2(disponivel-r.tot);
+  for(const l of L){
+    if(disponivel<=0.004) break;
+    const {parte,resto}=dividirFin(l, disponivel);
+    disponivel=_r2(disponivel-parte.valor);
+    if(r.cheque) Object.assign(parte,{substituido:true, quitadoPor:'cheque', chequesIds:chIds, dataQuitacao:hoje()});
+    else Object.assign(parte,{pago:true, dataPago:r.data, forma:r.forma});
+    salvar('fin', parte.id, parte); if(resto) salvar('fin', resto.id, resto);
+    quitadas.push(parte.id);
+  }
+  if(r.cheque){
+    r.cheques.forEach((c,k)=>{ const id=chIds[k];
+      salvar('fin', id, {id, tipo:'receber', origem:L[0].origem||'manual', categoria:'Vendas', forma:'Cheque', chequeSt:'carteira', cheque:String(c.num||'').trim(), banco:String(c.banco||'').trim(), emitente:String(c.emitente||'').trim(),
+        pessoa:r.pessoa||c.emitente||'', descricao:'Cheque'+(c.num?' nº '+c.num:'')+(r.cheques.length>1?' ('+(k+1)+'/'+r.cheques.length+')':''), valor:_r2(c.valor), venc:c.bom, pago:false, dataPago:'',
+        nota:'', obs:excedente>0.004&&k===r.cheques.length-1?'cheques somam '+fmtR(excedente)+' a mais que as vendas (crédito do cliente)':'', vendasIds:quitadas, criado:Date.now(), historico:[{em:Date.now(), txt:'recebido do cliente, em carteira'}]}); });
+  }else if(excedente>0.004){
+    const ult=S.fin[quitadas[quitadas.length-1]]; salvar('fin', ult.id, Object.assign({}, ult, {obs:((ult.obs?ult.obs+' · ':'')+'pago '+fmtR(excedente)+' a mais (crédito)')}));
+  }
+  UI.sel=new Set(); UI.selMode=false; fecharModal();
+  setTimeout(()=>alert(quitadas.length+' lançamento(s) quitado(s)'+(r.cheque?' com '+r.cheques.length+' cheque(s). Os cheques estão na aba Cheques, em carteira até o "bom para".':'.')),60);
+}
+
+// ---------- carteira de cheques ----------
+function chequesLista(){ return Object.values(S.fin).filter(l=>l&&ehCheque(l)); }
+function vCheques(){
+  const L=chequesLista(); const por=s=>L.filter(l=>chSt(l)===s).sort((a,b)=>(a.venc||'').localeCompare(b.venc||''));
+  const cart=por('carteira'), dep=por('depositado');
+  const soma=a=>a.reduce((s,l)=>s+(+l.valor||0),0);
+  let h='<div class="tot"><div><small>Em carteira'+hq('ch_carteira')+'</small><b>'+fmtR(soma(cart))+'</b></div><div><small>Depositados'+hq('ch_depositado')+'</small><b>'+fmtR(soma(dep))+'</b></div><div><small>Vencendo em 7 dias</small><b>'+fmtR(soma(cart.filter(l=>l.venc<=addDias(hoje(),7))))+'</b></div></div>';
+  const lista=(tit,arr0,aj)=>'<div class="card"><h3>'+tit+hq(aj)+'<span class="r">'+arr0.length+' · '+fmtR(soma(arr0))+'</span></h3>'+(arr0.length?arr0.map(chItem).join(''):'<div class="empty">Nenhum</div>')+'</div>';
+  h+=lista('Em carteira (a depositar)', cart, 'ch_carteira');
+  h+=lista('Depositados (aguardando compensar)', dep, 'ch_depositado');
+  const fech=L.filter(l=>['compensado','repassado','devolvido'].includes(chSt(l))).sort((a,b)=>(b.dataPago||b.venc||'').localeCompare(a.dataPago||a.venc||'')).slice(0,40);
+  h+='<div class="card"><h3>Últimos compensados, repassados e devolvidos'+hq('ch_situacoes')+'</h3>'+(fech.length?fech.map(chItem).join(''):'<div class="empty">Nenhum</div>')+'</div>';
+  return h;
+}
+function chItem(l){
+  const st=chSt(l), atras=st==='carteira'&&l.venc<=hoje();
+  return '<div class="item" onclick="abrirCheque(\''+l.id+'\')"><div class="grow"><div class="t">'+esc(l.descricao||'Cheque')+' '+chTag(l)+(atras?' <span class="tag venc">pode depositar</span>':'')+'</div>'+
+    '<div class="s">'+esc([l.emitente||l.pessoa, l.banco].filter(Boolean).join(' · '))+'</div><div class="s">bom para '+fmtD(l.venc)+(l.repasse?' · repassado a '+esc(l.repasse.pessoa||'')+' em '+fmtD(l.repasse.data):'')+(st==='compensado'&&l.dataPago?' · compensado '+fmtD(l.dataPago):'')+'</div></div><div class="v">'+fmtR(l.valor)+'</div></div>';
+}
+function abrirCheque(id){
+  const l=S.fin[id]; if(!l) return; const st=chSt(l);
+  const vendas=arr(l.vendasIds).map(i=>S.fin[i]).filter(Boolean);
+  let h='<h2>'+esc(l.descricao||'Cheque')+'<button class="ico x" onclick="fecharModal()">✕</button></h2><div class="row" style="margin:4px 0 8px">'+chTag(l)+hq('ch_'+(st==='carteira'?'carteira':st))+'</div>';
+  h+='<div class="kv">Valor<b>'+fmtR(l.valor)+'</b></div><div class="kv">Bom para<b>'+fmtD(l.venc)+'</b></div><div class="kv">Nº / banco<b>'+esc([l.cheque,l.banco].filter(Boolean).join(' · ')||'—')+'</b></div><div class="kv">Emitente<b>'+esc(l.emitente||l.pessoa||'—')+'</b></div>';
+  if(l.repasse) h+='<div class="kv">Repassado a<b>'+esc(l.repasse.pessoa||'')+' em '+fmtD(l.repasse.data)+'</b></div>';
+  if(l.obs) h+='<div class="mut" style="margin-top:4px">'+esc(l.obs)+'</div>';
+  if(vendas.length) h+='<div class="grp">Vendas pagas com este cheque</div>'+vendas.map(v=>'<div class="kv" style="font-size:12.5px">'+fmtD(v.venc)+' · '+esc(v.descricao||'')+'<b>'+fmtR(v.valor)+'</b></div>').join('');
+  const hist=arr(l.historico); if(hist.length) h+='<div class="grp">Histórico</div>'+hist.slice().reverse().map(x=>'<div class="mut" style="font-size:12px">'+new Date(x.em).toLocaleDateString('pt-BR')+' — '+esc(x.txt)+'</div>').join('');
+  h+='<div class="mfoot">';
+  if(st==='carteira') h+='<button class="btn sm" onclick="chAcao(\''+id+'\',\'depositado\')">Depositar</button><button class="btn sm ok" onclick="chAcao(\''+id+'\',\'compensado\')">Compensado</button><button class="btn sm sec" onclick="abrirRepasse(\''+id+'\')">Repassar a fornecedor</button>';
+  if(st==='depositado') h+='<button class="btn sm ok" onclick="chAcao(\''+id+'\',\'compensado\')">Compensado</button><button class="btn sm sec" onclick="chAcao(\''+id+'\',\'carteira\')">Voltou p/ carteira</button>';
+  if(st!=='devolvido') h+='<button class="btn sm bad" onclick="chDevolvido(\''+id+'\')">Devolvido</button>';
+  if(st==='compensado') h+='<button class="btn sm sec" onclick="chAcao(\''+id+'\',\'carteira\')">Desfazer</button>';
+  h+='<button class="btn sm sec" style="margin-left:auto" onclick="fecharModal();abrirFin(\''+id+'\')">Editar dados</button></div>';
+  abrirModal(h);
+}
+function chAcao(id, st){
+  const l=Object.assign({}, S.fin[id]); const hoje_=hoje();
+  let data=hoje_;
+  if(st==='compensado' || st==='depositado'){ const d=prompt('Data ('+(st==='compensado'?'compensação':'depósito')+') dd/mm/aaaa:', fmtD(hoje_)); if(d===null) return; data=_isoDeBR(d)||hoje_; }
+  l.historico=arr(l.historico).concat([{em:Date.now(), txt:{depositado:'depositado em '+fmtD(data), compensado:'compensado em '+fmtD(data), carteira:'voltou para a carteira'}[st]}]);
+  l.chequeSt=st;
+  if(st==='compensado'){ l.pago=true; l.dataPago=data; } else { l.pago=false; l.dataPago=''; }
+  if(st==='depositado') l.dataDeposito=data;
+  salvar('fin', id, l); fecharModal();
+}
+// repassar o cheque para pagar uma conta de fornecedor
+let RP=null;
+function abrirRepasse(id){
+  const ch=S.fin[id]; RP={id, pagarId:'', novo:false, pessoa:'', data:hoje(), busca:''};
+  rpRender();
+}
+function rpRender(){
+  const ch=S.fin[RP.id], b=_normH(RP.busca);
+  const contas=finLista().filter(l=>l.tipo==='pagar'&&!l.pago&&(!b||_normH((l.pessoa||'')+' '+(l.descricao||'')+' '+(l.nota||'')).includes(b))).sort((a,c)=>(a.venc||'').localeCompare(c.venc||'')).slice(0,60);
+  let h='<h2>Repassar cheque'+hq('ch_repassado')+'<button class="ico x" onclick="abrirCheque(RP.id)">✕</button></h2><div class="mut">'+esc(ch.descricao)+' · '+fmtR(ch.valor)+' · bom para '+fmtD(ch.venc)+'</div>';
+  h+='<label class="f">Data do repasse</label><input type="date" value="'+RP.data+'" onchange="RP.data=this.value">';
+  h+='<div class="seg" style="margin-top:10px" id="rp-modo"><button class="'+(!RP.novo?'on':'')+'" onclick="RP.novo=false;rpRender()">Pagar conta já lançada</button><button class="'+(RP.novo?'on':'')+'" onclick="RP.novo=true;rpRender()">Conta nova</button></div>';
+  if(!RP.novo){
+    h+='<input style="margin-top:8px" placeholder="buscar fornecedor, nota…" value="'+esc(RP.busca)+'" onchange="RP.busca=this.value;rpRender()">';
+    h+='<div class="card" style="margin-top:8px;max-height:320px;overflow:auto">'+(contas.length?contas.map(l=>'<div class="item" onclick="RP.pagarId=\''+l.id+'\';rpRender()" style="'+(RP.pagarId===l.id?'background:var(--rebar-dim)':'')+'"><div class="grow"><div class="t">'+esc(l.pessoa||l.descricao||'')+'</div><div class="s">'+esc(l.descricao||'')+' · venc. '+fmtD(l.venc)+'</div></div><div class="v neg">'+fmtR(l.valor)+'</div></div>').join(''):'<div class="empty">Nenhuma conta a pagar em aberto</div>')+'</div>';
+    if(RP.pagarId){ const c=S.fin[RP.pagarId], d=_r2(ch.valor-c.valor); h+='<div class="infobox">'+(Math.abs(d)<0.005?'Valores iguais: cheque e conta fecham juntos.':d<0?'O cheque cobre '+fmtR(ch.valor)+'; ficam <b>'+fmtR(-d)+' em aberto</b> na conta do fornecedor.':'O cheque é '+fmtR(d)+' maior que a conta: a diferença fica anotada como <b>crédito com o fornecedor</b>.')+'</div>'; }
+  }else{
+    h+='<label class="f">Fornecedor</label><input list="dl-pess" value="'+esc(RP.pessoa)+'" oninput="RP.pessoa=this.value"><div class="mut" style="margin-top:4px">Cria uma conta a pagar já quitada com o valor do cheque.</div>';
+  }
+  h+='<div class="mfoot"><button class="btn ok" onclick="rpConfirmar()">Confirmar repasse</button><button class="btn sec" onclick="abrirCheque(RP.id)">Voltar</button></div>';
+  abrirModal(h);
+}
+function rpConfirmar(){
+  const ch=Object.assign({}, S.fin[RP.id]), data=RP.data||hoje();
+  const fdesc='Cheque de terceiro'+(ch.cheque?' nº '+ch.cheque:'')+(ch.banco?' – '+ch.banco:'');
+  let conta, pessoa;
+  if(RP.novo){
+    pessoa=(RP.pessoa||'').trim(); if(!pessoa){ alert('Informe o fornecedor.'); return; }
+    const id=uid()+'p'; conta={id, tipo:'pagar', origem:'manual', categoria:'Fornecedores', descricao:'Pago com '+fdesc, pessoa, valor:ch.valor, venc:data, forma:'Cheque de terceiro', cheque:ch.cheque||'', banco:ch.banco||'', nota:'', obs:'', pago:true, dataPago:data, chequeRepassado:ch.id, criado:Date.now()};
+    salvar('fin', id, conta);
+  }else{
+    const c=S.fin[RP.pagarId]; if(!c){ alert('Escolha a conta a pagar.'); return; } pessoa=c.pessoa||c.descricao||'';
+    const {parte,resto}=dividirFin(c, ch.valor);
+    conta=Object.assign(parte,{pago:true, dataPago:data, forma:'Cheque de terceiro', obs:((parte.obs?parte.obs+' · ':'')+'pago com '+fdesc)+(ch.valor>c.valor+0.004?' · crédito de '+fmtR(ch.valor-c.valor)+' com o fornecedor':''), chequeRepassado:ch.id});
+    salvar('fin', conta.id, conta); if(resto) salvar('fin', resto.id, resto);
+  }
+  ch.chequeSt='repassado'; ch.pago=true; ch.dataPago=data; ch.repasse={pessoa, data, pagarId:conta.id};
+  ch.historico=arr(ch.historico).concat([{em:Date.now(), txt:'repassado a '+pessoa+' em '+fmtD(data)}]);
+  salvar('fin', ch.id, ch); fecharModal();
+}
+// cheque devolvido: reabre o cliente (e o fornecedor, se tinha sido repassado)
+function chDevolvido(id){
+  const ch=Object.assign({}, S.fin[id]); const rep=ch.repasse;
+  if(!confirm('Marcar o cheque como DEVOLVIDO?\n\n• O valor ('+fmtR(ch.valor)+') volta a ficar em aberto com '+(ch.emitente||ch.pessoa||'o cliente')+'.'+(rep?'\n• Ele tinha sido repassado a '+rep.pessoa+': a conta com o fornecedor também volta a ficar em aberto.':''))) return;
+  const novoId=uid()+'d';
+  salvar('fin', novoId, {id:novoId, tipo:'receber', origem:ch.origem||'manual', categoria:'Vendas', forma:'', descricao:'Cheque devolvido'+(ch.cheque?' nº '+ch.cheque:''), pessoa:ch.pessoa||ch.emitente||'', valor:ch.valor, venc:hoje(), pago:false, dataPago:'', nota:'', obs:'cobrar do cliente — cheque '+[ch.cheque,ch.banco].filter(Boolean).join(' · ')+' voltou', chequeDevolvido:ch.id, criado:Date.now()});
+  if(rep && rep.pagarId && S.fin[rep.pagarId]){
+    const c=Object.assign({}, S.fin[rep.pagarId]);
+    if(c.descricao && c.descricao.startsWith('Pago com Cheque de terceiro')){ c.descricao='Fornecedor — cheque de terceiro devolvido'; }
+    Object.assign(c,{pago:false, dataPago:'', forma:'', venc:hoje(), obs:((c.obs?c.obs+' · ':'')+'cheque de terceiro devolvido — pagar de novo')});
+    salvar('fin', c.id, c);
+  }
+  ch.chequeSt='devolvido'; ch.pago=false; ch.dataPago=''; ch.substituido=true;
+  ch.historico=arr(ch.historico).concat([{em:Date.now(), txt:'devolvido'+(rep?' (estava repassado a '+rep.pessoa+')':'')}]);
+  salvar('fin', ch.id, ch); fecharModal();
+  setTimeout(()=>alert('Cheque marcado como devolvido. Foi lançado "Cheque devolvido" a receber de '+(ch.pessoa||ch.emitente||'cliente')+(rep?', e a conta com '+rep.pessoa+' voltou para em aberto.':'.')),60);
+}
+
+// =====================================================================
 // RENDER (só desenha — nunca salva)
 // =====================================================================
 let nav='home';
 const sub={fin:'semana', est:'saldo', orc:'lista', cmp:'lista'};
-const UI={finSem:inicioSemana(hoje()), estSem:inicioSemana(hoje()), finTipo:'todos', finSit:'abertos', finBusca:'', estBusca:'', orcBusca:'', orcSt:'todos', precoBusca:'', estProd:null, logDia:hoje(), ocSt:'todos', ocBusca:'', fornBusca:''};
+const UI={finSem:inicioSemana(hoje()), estSem:inicioSemana(hoje()), finTipo:'todos', finSit:'abertos', finBusca:'', estBusca:'', orcBusca:'', orcSt:'todos', precoBusca:'', estProd:null, logDia:hoje(), ocSt:'todos', ocBusca:'', fornBusca:'', finPer:'semana', finMes:hoje().slice(0,7), fixMes:hoje().slice(0,7)};
 let _pend=false;
 function agendaRender(){
   if(DR.on){ _pend=true; return; }
@@ -1516,43 +1926,34 @@ function vHome(){
 
 // ---------- FINANCEIRO ----------
 function vFin(){
-  let h=tabs('fin',[['semana','Semana'],['lanc','Lançamentos'],['imp','Importar arquivo']]);
+  let h=tabs('fin',[['semana','Relatório'],['lanc','Lançamentos'],['cheques','Cheques'],['fixas','Contas fixas'],['imp','Importar arquivo']]);
   h+='<div class="acts" style="align-items:center"><button class="btn" onclick="abrirFin()">+ Lançamento</button>'+hq('fe_novo')+'</div>';
   if(sub.fin==='semana') h+=vFinSemana();
+  else if(sub.fin==='fixas') h+=vFixas();
+  else if(sub.fin==='cheques') h+=vCheques();
   else if(sub.fin==='lanc') h+=vFinLanc();
   else h+='<div class="card"><h3>Planilha de contas a pagar e a receber'+hq('fin_impplan')+'</h3><div class="mut" style="margin-bottom:10px">Abas: a pagar · a receber cartão · a receber boletos. Reimportar não duplica.</div><button class="btn" onclick="abrirImportFin()">⬆ Importar planilha</button></div>'+
     '<div class="card"><h3>Arquivo do programa de notas</h3><div class="mut">Aguardando um arquivo de exemplo do seu programa de notas. Assim que eu tiver o modelo, este botão passa a ler o arquivo da semana e lança sozinho as notas e boletos a pagar e a receber, e as saídas de estoque com nota.</div></div>';
   return h;
 }
-function finItem(l){
-  const tag=l.origem==='nota'?'<span class="tag nota">nota</span>':'<span class="tag semnota">sem nota</span>';
-  const st=l.pago?'<span class="tag pago">'+(l.tipo==='receber'?'recebido':'pago')+'</span>':(finVencido(l)?'<span class="tag venc">vencido</span>':'');
+function finItem(l, sel){
+  const tag=l.origem==='nota'?'<span class="tag nota">nota</span>':l.origem==='fixa'?'<span class="tag ab">'+esc(catDe(l))+'</span>':'<span class="tag semnota">sem nota</span>';
+  const st=ehCheque(l)?chTag(l)+(finVencido(l)&&chSt(l)==='carteira'?' <span class="tag venc">pode depositar</span>':''):l.substituido?'<span class="tag pago">quitado com cheque</span>':l.pago?'<span class="tag pago">'+(l.tipo==='receber'?'recebido':'pago')+'</span>':(finVencido(l)?'<span class="tag venc">vencido</span>':'');
   const forma=l.forma?(l.forma+(l.forma==='Cheque'&&l.cheque?' nº '+l.cheque:'')+(l.forma==='Boleto'&&l.boleto?' '+l.boleto:'')+(l.banco?' · '+l.banco:'')):'';
   const semNome=l.forma==='Cartão'&&l.tipo==='receber'&&!l.pessoa;
-  return '<div class="item" onclick="abrirFin(\''+l.id+'\')"><div class="grow"><div class="t">'+esc(l.descricao||'(sem descrição)')+'</div>'+
+  const pode=sel&&!l.pago&&!l.substituido, marcado=pode&&UI.sel&&UI.sel.has(l.id);
+  return '<div class="item'+(marcado?' selon':'')+'" onclick="'+(pode?'selToggle(\''+l.id+'\',event)':(ehCheque(l)?'abrirCheque':'abrirFin')+'(\''+l.id+'\')')+'">'+(pode?'<div class="chk">'+(marcado?'✓':'')+'</div>':'')+'<div class="grow"><div class="t">'+esc(l.descricao||'(sem descrição)')+(l.parcialDe||l.restanteId?' <span class="tag ab">parcial</span>':'')+'</div>'+
     '<div class="s">'+tag+' '+st+' '+(semNome?'<span class="tag venc">sem nome</span> ':'')+esc(l.pessoa||'')+(forma?' · '+esc(forma):'')+(l.nota&&!(l.boleto&&l.boleto.startsWith(l.nota))?' · NF '+esc(l.nota):'')+'</div>'+
     '<div class="s">venc. '+fmtD(l.venc)+(l.pago&&l.dataPago?' · '+(l.tipo==='receber'?'recebido':'pago')+' '+fmtD(l.dataPago):'')+'</div></div>'+
     '<div class="v '+(l.tipo==='receber'?'pos':'neg')+'">'+(l.tipo==='receber'?'+':'−')+fmtR(l.valor)+
-    (!l.pago?'<div><button class="btn sm sec" style="margin-top:4px" onclick="event.stopPropagation();marcarPago(\''+l.id+'\')">✓ '+(l.tipo==='receber'?'recebido':'pago')+'</button></div>':'')+'</div></div>';
-}
-function vFinSemana(){
-  const w=finSemana(UI.finSem);
-  let h='<div class="wk"><button class="btn sm sec" onclick="setUI(\'finSem\',addDias(UI.finSem,-7))">◀</button><b>Semana '+fmtD(w.ini)+' a '+fmtD(w.fim)+'</b><button class="btn sm sec" onclick="setUI(\'finSem\',addDias(UI.finSem,7))">▶</button></div>';
-  h+='<div class="tot"><div><small>A receber</small><b class="pos">'+fmtR(w.rec)+'</b></div><div><small>A pagar</small><b class="neg">'+fmtR(w.pag)+'</b></div><div><small>Saldo previsto'+hq('fin_prev')+'</small><b>'+fmtR(w.rec-w.pag)+'</b></div></div>';
-  h+='<div class="acts"><button class="btn sec sm" onclick="pdfSemanaFin()">⎙ Relatório da semana (PDF)</button>'+(UI.finSem!==inicioSemana(hoje())?'<button class="btn sec sm" onclick="setUI(\'finSem\',inicioSemana(hoje()))">Semana atual</button>':'')+'</div>';
-  const split=l=>{ const cn=l.filter(x=>x.origem==='nota').reduce((s,x)=>s+(+x.valor||0),0), sn=l.filter(x=>x.origem!=='nota').reduce((s,x)=>s+(+x.valor||0),0); return '<div class="mut" style="margin:-4px 0 4px">com nota '+fmtR(cn)+' · sem nota '+fmtR(sn)+'</div>'; };
-  const bloco=(tit,lista,tot)=>'<div class="card"><h3>'+tit+'<span class="r">'+tot+'</span></h3>'+(lista.length?split(lista):'')+(lista.length?lista.sort((a,b)=>(a.venc||'').localeCompare(b.venc||'')).map(finItem).join(''):'<div class="empty">Nada nesta semana</div>')+'</div>';
-  h+=bloco('A receber', w.prev.filter(l=>l.tipo==='receber'), '<span class="pos">'+fmtR(w.rec)+'</span>');
-  h+=bloco('A pagar', w.prev.filter(l=>l.tipo==='pagar'), '<span class="neg">'+fmtR(w.pag)+'</span>');
-  if(w.venc.length) h+=bloco('Vencidos antes desta semana (em aberto)'+hq('fin_venc'), w.venc, '<span class="pos">+'+fmtR(w.recV)+'</span> <span class="neg">−'+fmtR(w.pagV)+'</span>');
-  h+='<div class="card"><h3>Realizado na semana'+hq('fin_real')+'</h3><div class="kv">Recebido<b class="pos">'+fmtR(w.recR)+'</b></div><div class="kv">Pago<b class="neg">'+fmtR(w.pagR)+'</b></div><div class="kv">Saldo realizado<b>'+fmtR(w.recR-w.pagR)+'</b></div></div>';
-  return h;
+    (!l.pago&&!l.substituido&&!sel?'<div><button class="btn sm sec" style="margin-top:4px" onclick="event.stopPropagation();marcarPago(\''+l.id+'\')">'+(ehCheque(l)?'cheque…':'✓ '+(l.tipo==='receber'?'recebido':'pago'))+'</button></div>':'')+'</div></div>';
 }
 function vFinLanc(){
   let L=finLista();
   if(UI.finTipo!=='todos') L=L.filter(l=>l.tipo===UI.finTipo);
   if(UI.finSit==='abertos') L=L.filter(l=>!l.pago); else if(UI.finSit==='pagos') L=L.filter(l=>l.pago); else if(UI.finSit==='vencidos') L=L.filter(finVencido);
   else if(UI.finSit==='semnome') L=L.filter(l=>l.forma==='Cartão'&&l.tipo==='receber'&&!l.pessoa);
+  else if(UI.finSit==='quitcheque') L=finTodos().filter(l=>l.substituido&&l.quitadoPor==='cheque');
   if(UI.finForma&&UI.finForma!=='todas') L=L.filter(l=>(l.forma||'')===UI.finForma);
   if(UI.finBanco&&UI.finBanco!=='todos') L=L.filter(l=>(l.banco||'')===UI.finBanco);
   const b=UI.finBusca.toLowerCase().trim();
@@ -1562,12 +1963,15 @@ function vFinLanc(){
   let h='<div class="card"><div class="g2"><div><label class="f">Tipo</label><select onchange="setUI(\'finTipo\',this.value)">'+
     [['todos','Todos'],['receber','A receber'],['pagar','A pagar']].map(([k,t])=>'<option value="'+k+'"'+(UI.finTipo===k?' selected':'')+'>'+t+'</option>').join('')+'</select></div>'+
     '<div><label class="f">Situação</label><select onchange="setUI(\'finSit\',this.value)">'+
-    [['abertos','Em aberto'],['vencidos','Vencidos'],['pagos','Pagos / recebidos'],['semnome','Cartão sem nome'],['todos','Todos']].map(([k,t])=>'<option value="'+k+'"'+(UI.finSit===k?' selected':'')+'>'+t+'</option>').join('')+'</select></div></div>'+
+    [['abertos','Em aberto'],['vencidos','Vencidos'],['pagos','Pagos / recebidos'],['semnome','Cartão sem nome'],['quitcheque','Quitados com cheque'],['todos','Todos']].map(([k,t])=>'<option value="'+k+'"'+(UI.finSit===k?' selected':'')+'>'+t+'</option>').join('')+'</select></div></div>'+
     '<div class="g2"><div><label class="f">Forma</label><select onchange="setUI(\'finForma\',this.value)">'+['todas','Boleto','Cartão','Dinheiro','Cheque','PIX','Transferência'].map(f=>'<option value="'+f+'"'+((UI.finForma||'todas')===f?' selected':'')+'>'+(f==='todas'?'Todas':f)+'</option>').join('')+'</select></div>'+
     '<div><label class="f">Banco (boletos)</label><select onchange="setUI(\'finBanco\',this.value)">'+['todos'].concat(Array.from(new Set(finLista().map(l=>l.banco).filter(Boolean))).sort()).map(f=>'<option value="'+esc(f)+'"'+((UI.finBanco||'todos')===f?' selected':'')+'>'+(f==='todos'?'Todos':esc(f))+'</option>').join('')+'</select></div></div>'+
     '<label class="f">Buscar (descrição, cliente/fornecedor, nº nota, boleto ou cheque)</label><input value="'+esc(UI.finBusca)+'" onchange="setUI(\'finBusca\',this.value)" placeholder="buscar…"></div>';
   h+='<div class="tot"><div><small>Receber</small><b class="pos">'+fmtR(tr)+'</b></div><div><small>Pagar</small><b class="neg">'+fmtR(tp)+'</b></div><div><small>Itens</small><b>'+L.length+'</b></div></div>';
-  h+='<div class="card">'+(L.length?L.map(finItem).join(''):'<div class="empty">Nenhum lançamento</div>')+'</div>';
+  const abertosIds=L.filter(l=>!l.pago&&!l.substituido).map(l=>l.id);
+  if(UI.selMode) h='<div class="selwrap">'+selBarra()+'</div>'+h;
+  h+='<div class="acts" style="align-items:center">'+(UI.selMode?'<button class="btn sm sec" onclick="selTodos('+esc(JSON.stringify(abertosIds))+')">Selecionar todos os listados ('+abertosIds.length+')</button><button class="btn sm sec" onclick="UI.sel=new Set();render()">Limpar</button>':'<button class="btn sm sec" onclick="UI.selMode=true;UI.sel=new Set();render()">☐ Selecionar vários</button>')+hq('fin_recjunto')+'</div>';
+  h+='<div class="card">'+(L.length?L.map(l=>finItem(l,UI.selMode)).join(''):'<div class="empty">Nenhum lançamento</div>')+'</div>';
   return h;
 }
 
@@ -1735,8 +2139,9 @@ function abrirFin(id){
   FE=l;
   const formas=['Boleto','Dinheiro','Cheque','PIX','Transferência','Cartão'];
   abrirModal('<h2>'+(id?'Editar lançamento':'Novo lançamento')+'<button class="ico x" onclick="fecharModal()">✕</button></h2>'+
-    '<label class="f">Tipo'+hq('fe_tipo')+'</label><div class="seg" id="fe-tipo">'+['receber','pagar'].map(t=>'<button class="'+(l.tipo===t?'on':'')+'" onclick="FE.tipo=\''+t+'\';segOn(\'fe-tipo\',this)">'+(t==='receber'?'A receber':'A pagar')+'</button>').join('')+'</div>'+
+    '<label class="f">Tipo'+hq('fe_tipo')+'</label><div class="seg" id="fe-tipo">'+['receber','pagar'].map(t=>'<button class="'+(l.tipo===t?'on':'')+'" onclick="FE.tipo=\''+t+'\';segOn(\'fe-tipo\',this);feVis()">'+(t==='receber'?'A receber':'A pagar')+'</button>').join('')+'</div>'+
     '<label class="f">Com ou sem nota'+hq('fe_origem')+'</label><div class="seg" id="fe-orig">'+[['manual','Sem nota'],['nota','Com nota']].map(([k,t])=>'<button class="'+(l.origem===k?'on':'')+'" onclick="FE.origem=\''+k+'\';segOn(\'fe-orig\',this);if(FE.origem===\'nota\'&&$(\'fe-forma\').value===\'Dinheiro\')$(\'fe-forma\').value=\'Boleto\';feVis()">'+t+'</button>').join('')+'</div>'+
+    '<div id="fe-catbox"><label class="f">Categoria'+hq('fin_cat')+'</label><select id="fe-cat">'+CATS_PAGAR.map(c=>'<option'+(catDe(l)===c?' selected':'')+'>'+c+'</option>').join('')+'</select></div>'+
     '<label class="f">Descrição</label><input id="fe-desc" value="'+esc(l.descricao||'')+'" placeholder="ex.: venda de blocos, conta de luz, compra de aço…">'+
     '<label class="f">Cliente / fornecedor</label><input id="fe-pess" list="dl-pess" value="'+esc(l.pessoa||'')+'">'+
     '<div class="g2"><div><label class="f">Valor (R$)'+(id?'':' — por parcela')+hq('fe_valor')+'</label><input id="fe-val" inputmode="decimal" value="'+(l.valor?fmtV(l.valor):'')+'"></div>'+
@@ -1754,15 +2159,16 @@ function abrirFin(id){
   feVis();
 }
 function segOn(id,btn){ document.querySelectorAll('#'+id+' button').forEach(b=>b.classList.toggle('on',b===btn)); }
-function feVis(){ $('fe-cheq').style.display=$('fe-forma').value==='Cheque'?'':'none'; $('fe-bol').style.display=$('fe-forma').value==='Boleto'?'':'none'; $('fe-nf').style.display=FE.origem==='nota'?'':'none'; }
+function feVis(){ $('fe-catbox').style.display=FE.tipo==='pagar'?'':'none'; $('fe-cheq').style.display=$('fe-forma').value==='Cheque'?'':'none'; $('fe-bol').style.display=$('fe-forma').value==='Boleto'?'':'none'; $('fe-nf').style.display=FE.origem==='nota'?'':'none'; }
 function salvarFin(){
   const l=FE, val=parseNum($('fe-val').value);
   if(!(val>0)){ alert('Informe o valor.'); return; }
   const venc=$('fe-venc').value; if(!venc){ alert('Informe o vencimento.'); return; }
-  const base={tipo:l.tipo, origem:l.origem, descricao:$('fe-desc').value.trim(), pessoa:$('fe-pess').value.trim(), valor:val, forma:$('fe-forma').value,
+  const base={tipo:l.tipo, origem:l.origem, categoria:l.tipo==='pagar'?$('fe-cat').value:'Vendas', descricao:$('fe-desc').value.trim(), pessoa:$('fe-pess').value.trim(), valor:val, forma:$('fe-forma').value,
     cheque:$('fe-forma').value==='Cheque'?$('fe-cheque').value.trim():'', banco:$('fe-forma').value==='Cheque'?$('fe-banco').value.trim():($('fe-forma').value==='Boleto'?$('fe-bbanco').value.trim():''),
     boleto:$('fe-forma').value==='Boleto'?$('fe-boleto').value.trim():'',
     nota:l.origem==='nota'?$('fe-nota').value.trim():'', obs:$('fe-obs').value.trim(), pago:$('fe-pago').checked, dataPago:$('fe-pago').checked?($('fe-dpag').value||hoje()):''};
+  if(base.forma==='Cheque' && base.tipo==='receber' && !(l.id&&S.fin[l.id]&&S.fin[l.id].chequeSt)) base.chequeSt=base.pago?'compensado':'carteira';
   if(l.id){
     const antes=S.fin[l.id]||{};
     salvar('fin', l.id, Object.assign({}, antes, base, {id:l.id, venc}));
@@ -1783,14 +2189,6 @@ function salvarFin(){
     }
   }
   fecharModal();
-}
-function marcarPago(id){
-  const l=S.fin[id]; if(!l) return;
-  const d=prompt('Data do '+(l.tipo==='receber'?'recebimento':'pagamento')+' (dd/mm/aaaa):', fmtD(hoje()));
-  if(d===null) return;
-  const m=d.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-  const iso=m? m[3]+'-'+m[2].padStart(2,'0')+'-'+m[1].padStart(2,'0') : hoje();
-  salvar('fin', id, Object.assign({}, l, {pago:true, dataPago:iso}));
 }
 
 // ---------- movimento de estoque ----------
@@ -2153,21 +2551,6 @@ function pdfOrcamento(o, w){
     ((o.obs||e.obs)?'<div class="obs">'+esc([o.obs,e.obs].filter(Boolean).join('\n'))+'</div>':'')+'</div>';
   h+='<div class="grow"></div><div class="ass"><div>'+(rs.nome?esc(rs.nome)+' — ':'')+esc(e.nome)+'</div><div>De acordo — '+esc(cli.nome||'cliente')+'</div></div>'+rodape();
   return abrirImpressao('Orcamento '+numOrc(o.numero)+(cli.nome?' - '+cli.nome:''), h, w);
-}
-function pdfSemanaFin(){
-  const w=finSemana(UI.finSem);
-  const tab=(lista)=>lista.length?'<table class="rl"><thead><tr><th>Venc.</th><th>Descrição</th><th>Cliente / fornecedor</th><th>Forma</th><th>Origem</th><th class="r">Valor</th></tr></thead><tbody>'+
-    lista.sort((a,b)=>(a.venc||'').localeCompare(b.venc||'')).map(l=>'<tr><td>'+fmtD(l.venc)+'</td><td>'+esc(l.descricao||'')+(l.pago?' <span class="sm">('+(l.tipo==='receber'?'recebido':'pago')+' '+fmtD(l.dataPago)+')</span>':'')+'</td><td>'+esc(l.pessoa||'')+'</td><td>'+esc((l.forma||'')+(l.cheque?' nº '+l.cheque:'')+(l.boleto?' '+l.boleto:'')+(l.banco?' · '+l.banco:''))+'</td><td>'+(l.origem==='nota'?'Nota '+esc(l.nota||''):'Sem nota')+'</td><td class="r">'+fmtR(l.valor)+'</td></tr>').join('')+'</tbody></table>':'<div class="sm" style="margin-bottom:8px">Nada.</div>';
-  const sub=(lista,t,o)=>lista.filter(l=>l.tipo===t&&(o==='nota'?l.origem==='nota':l.origem!=='nota')).reduce((s,l)=>s+(+l.valor||0),0);
-  let h=cabecalho('FLUXO DA SEMANA', '', [['Semana',fmtDc(w.ini)+' a '+fmtD(w.fim)],['Emitido em',fmtD(hoje())]]);
-  h+='<div class="sum"><div><span>A receber na semana</span><b class="pos">'+fmtR(w.rec)+'</b></div><div class="sm"><span>com nota '+fmtR(sub(w.prev,'receber','nota'))+' · sem nota '+fmtR(sub(w.prev,'receber','sem'))+'</span></div>'+
-    '<div><span>A pagar na semana</span><b class="neg">'+fmtR(w.pag)+'</b></div><div class="sm"><span>com nota '+fmtR(sub(w.prev,'pagar','nota'))+' · sem nota '+fmtR(sub(w.prev,'pagar','sem'))+'</span></div>'+
-    '<div class="g"><span>Saldo previsto</span><span>'+fmtR(w.rec-w.pag)+'</span></div></div>';
-  h+='<div class="sec">A receber</div>'+tab(w.prev.filter(l=>l.tipo==='receber'));
-  h+='<div class="sec">A pagar</div>'+tab(w.prev.filter(l=>l.tipo==='pagar'));
-  if(w.venc.length) h+='<div class="sec">Vencidos antes da semana, em aberto (receber '+fmtR(w.recV)+' · pagar '+fmtR(w.pagV)+')</div>'+tab(w.venc);
-  h+='<div class="sec">Realizado na semana</div><div class="cond"><div><b>Recebido:</b> '+fmtR(w.recR)+'</div><div><b>Pago:</b> '+fmtR(w.pagR)+'</div><div><b>Saldo realizado:</b> '+fmtR(w.recR-w.pagR)+'</div></div>';
-  abrirImpressao('Fluxo semana '+fmtD(w.ini), h+rodape());
 }
 function pdfSemanaEst(){
   const ini=UI.estSem, fim=addDias(ini,6), sal=saldos();
