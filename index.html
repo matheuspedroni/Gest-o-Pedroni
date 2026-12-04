@@ -214,7 +214,7 @@ body.arrastando{user-select:none;-webkit-user-select:none;overflow-anchor:none}
 // Firebase: mesmo projeto do FROTA e do motor (gestao-de-frota-pedroni),
 // dados no ramo /gestao. Lê do motor: custos/mp/produtos e custos/mo/prodReal.
 // =====================================================================
-const VERSAO = 'v21';
+const VERSAO = 'v22';
 const firebaseConfig = {
   apiKey: "AIzaSyBqX8iLAtPTPHMIIHEBg3sGsDPVdHKq24U",
   authDomain: "gestao-de-frota-pedroni.firebaseapp.com",
@@ -499,7 +499,7 @@ const AJUDAS={
  cls:{t:'Classificação das notas',c:'<p>Toda conta a pagar diz <b>o que é</b> e <b>para onde vai</b>. É daqui que, a partir de <b>janeiro de 2027</b>, os outros apps pegam os gastos — você não digita de novo em lugar nenhum.</p><p><b>Motor de custos</b> (lê daqui sozinho): matéria-prima/aço/embalagem (preço de compra), custo direto de cada máquina, gastos gerais da fábrica, energia e despesas administrativas.</p><p><b>FROTA</b> (o app grava lá): compras de diesel (preço por litro) e manutenção de caminhões, empilhadeiras e guindastes (vira ordem de serviço do equipamento). No FROTA fica só o lançamento dos abastecimentos.</p><p><b>Só registro</b>: salários, encargos, benefícios, EPI, impostos, investimentos, revenda e o que não é custo. O motor já calcula M.O. e impostos pelo cadastro dele — por isso não entram de novo (não duplica).</p><p>Uma nota parcelada tem <b>uma</b> classificação, que vale para todas as parcelas. Notas de antes de 01/2027 podem ser classificadas, mas ficam só registradas aqui.</p>'},
  cls_comp:{t:'Data da nota (competência)',c:'<p>A data em que a nota foi <b>emitida</b> (ou o mês a que o gasto pertence). O custo entra no mês dessa data, não no do vencimento nem no do pagamento.</p><p>Ex.: nota de cimento de 10/02 paga em 3 boletos (março, abril, maio) → o custo é de <b>fevereiro</b>.</p>'},
  cls_det:{t:'O que é',c:'<p>Escreva o que foi comprado ou o serviço feito, com detalhe: material, quantidade, máquina, motivo. Isso sai no relatório do mês e no FROTA (descrição da OS).</p><p>Ex.: "Troca do rolamento do vibrador da PWR + mão de obra", "2 pneus 295/80 do caminhão IVECO".</p>'},
- cls_dest:{t:'Para onde vai',c:'<p><b>🧱 Matéria-prima</b>: areia, pó, brita, cimento, aditivo, aço, embalagem. Informe a quantidade: o motor tira o preço por unidade.</p><p><b>⚙️ Custo direto</b>: gasto de UMA máquina/setor (peça, conserto, molde, manutenção da PWR, da LKR…).</p><p><b>🏭 Gasto geral</b>: da fábrica toda (manutenção do galpão, pátio, água, gás, ferramentas, limpeza, seguro). O motor rateia entre os setores.</p><p><b>⚡ Energia</b>: a conta de luz da fábrica.</p><p><b>🏢 Administrativo</b>: escritório, contador, bancos, sistemas, marketing, seguros administrativos.</p><p><b>⛽ Diesel</b>: compra para o tanque (informe os litros). <b>🚚 Frota</b>: manutenção, peças e pneus de um caminhão, empilhadeira ou guindaste do FROTA.</p><p><b>👷 M.O.</b>, <b>🧾 impostos</b>, <b>🏗️ investimento</b>, <b>📦 revenda</b>, <b>⛔ não é custo</b>: só registro.</p><p>Frete e pedágio de compra de material → matéria-prima, marcando "é só o frete".</p>'},
+ cls_dest:{t:'Para onde vai',c:'<p><b>🧱 Matéria-prima</b>: areia, pó, brita, cimento, aditivo, aço, embalagem. Informe a quantidade: o motor tira o preço por unidade.</p><p><b>⚙️ Custo direto</b>: gasto de UMA máquina/setor (peça, conserto, molde, manutenção da PWR, da LKR…).</p><p><b>🏭 Gasto geral</b>: da fábrica toda (manutenção do galpão, pátio, água, gás, ferramentas, limpeza, seguro). O motor rateia entre os setores.</p><p><b>⚡ Energia</b>: a conta de luz da fábrica.</p><p><b>🏢 Administrativo</b>: escritório, contador, bancos, sistemas, marketing, seguros administrativos.</p><p><b>⛽ Diesel</b>: compra para o tanque (informe os litros). <b>🚚 Frota</b>: manutenção, peças e pneus de um caminhão, empilhadeira ou guindaste do FROTA.</p><p><b>🏗️ Imobilizado</b>: o que é investimento e não despesa — obra/construção (pavilhão novo, estacas, piso), compra de máquina, fôrmas novas, veículo, terreno. Diferente de manutenção: consertar o que já existe é gasto geral ou custo direto; construir ou comprar um bem novo é imobilizado.</p><p><b>👷 M.O.</b>, <b>🧾 impostos</b>, <b>📦 revenda</b>, <b>⛔ não é custo</b>: só registro.</p><p>Frete e pedágio de compra de material → matéria-prima, marcando "é só o frete".</p>'},
  cls_geral:{t:'Gastos gerais',c:'<p>Os mesmos itens da aba Gastos gerais do motor. O critério de rateio (por produção, horas ou pessoas) é o que está escolhido lá, em cada item.</p><p>Precisa de um item novo? Crie no motor (+ item personalizado) e ele aparece aqui.</p>'},
  cls_mp:{t:'Matéria-prima',c:'<p>Escolha o material do motor e informe a <b>quantidade da nota</b> na unidade de compra (m³, t, rolo, painel…).</p><p>O motor junta as compras do mês: <b>preço = tudo que foi pago ÷ quantidade</b>. O frete da compra, lançado como "é só o frete", soma no preço do mesmo material.</p><p>Se a nota é <b>com nota</b>, o motor desconta o crédito de imposto do material; sem nota, não desconta.</p>'},
  cls_dividir:{t:'Dividir a nota',c:'<p>Quando uma nota tem coisas que vão para lugares diferentes. Ex.: nota da ferragem com R$ 800 de peças para a PWR (custo direto) e R$ 200 de material de limpeza (gasto geral).</p><p>A soma das partes tem que dar o total da nota.</p>'},
@@ -2670,10 +2670,11 @@ const CLS_DEST={
   frota:{n:'Manutenção de caminhão / máquina da frota', ico:'🚚', g:'frota'},
   mo:{n:'Mão de obra (salário, encargo, benefício, EPI)', ico:'👷', g:'info'},
   imposto:{n:'Imposto / guia', ico:'🧾', g:'info'},
-  imob:{n:'Investimento / obra / máquina nova', ico:'🏗️', g:'info'},
+  imob:{n:'Imobilizado (obra, máquina, fôrmas, veículo)', ico:'🏗️', g:'imob'},
   revenda:{n:'Mercadoria para revenda', ico:'📦', g:'info'},
   ignorar:{n:'Não é custo (transferência, empréstimo…)', ico:'⛔', g:'info'}
 };
+const CLS_IMOB_SUB=['Obra / construção (pavilhão, piso, estrutura)','Máquina / equipamento','Fôrmas / moldes','Veículo','Terreno','Móveis / informática','Outro'];
 const CLS_ORDEM=['mp','maquina','geral','energia','admin','diesel','frota','mo','imposto','imob','revenda','ignorar'];
 const CLS_MO_SUB=['Salários','Encargos (INSS / FGTS)','Férias / 13º / rescisão','Benefícios (VA, VT, plano)','EPI e uniformes','Pró-labore','Outros de pessoal'];
 const CLS_IMP_SUB=['ICMS','PIS / COFINS','IRPJ / CSLL','Simples / DAS','ISS','IPVA / licenciamento','Outros impostos'];
@@ -2745,7 +2746,7 @@ function clsDestTxt(p, ctx){
     case 'frota': return 'FROTA › Ordens de serviço › <b>'+esc(clsEquipNome(p.equip)||'[escolha o equipamento]')+'</b>'+(p.sub?' ('+esc(p.sub)+')':'')+'. Fica no histórico do equipamento no FROTA, e o motor pega de lá (frete e movimentação).'+avisoAntes;
     case 'mo': return '<b>Só registro</b> ('+esc(p.sub||'pessoal')+'). Não vai para o custo por aqui: o motor já calcula a mão de obra pelo cadastro de pessoas (salário + encargos) e o EPI pelo consumo — se entrasse daqui, contaria duas vezes.';
     case 'imposto': return '<b>Só registro</b> ('+esc(p.sub||'imposto')+'). Os impostos sobre a venda já estão no Preço Final do motor — não entram de novo no custo.';
-    case 'imob': return '<b>Só registro</b> (investimento'+(p.obs?': '+esc(p.obs):'')+'). Não é custo do mês; no motor ele entra como <b>depreciação</b> da máquina/obra, que você cadastra uma vez lá.';
+    case 'imob': return '<b>Imobilizado</b> ('+esc(p.sub||'bem')+(p.onde?' · '+esc(p.onde):'')+(p.obs?': '+esc(p.obs):'')+'). Não é custo do mês: fica registrado como investimento. No motor ele entra como <b>depreciação</b> (Custo de máquina › Depreciação) quando o bem entra em uso — o valor investido você atualiza lá.';
     case 'revenda': return '<b>Só registro</b>: mercadoria comprada para revender. Não entra no custo de produção.';
     case 'ignorar': return '<b>Não é custo</b> ('+esc(p.sub||'outro')+'). Não vai para lugar nenhum.';
   }
@@ -2763,7 +2764,7 @@ function clsCurto(p){
   else if(p.d==='frota') t+=(p.equip||'frota')+(p.sub?' · '+p.sub:'');
   else if(p.d==='mo') t+='M.O. · '+(p.sub||'');
   else if(p.d==='imposto') t+='Imposto · '+(p.sub||'');
-  else if(p.d==='imob') t+='Investimento';
+  else if(p.d==='imob') t+='Imobilizado · '+(p.sub||'')+(p.onde?' · '+p.onde:'');
   else if(p.d==='revenda') t+='Revenda';
   else if(p.d==='ignorar') t+='Não é custo';
   return t;
@@ -2814,7 +2815,7 @@ function clsRender(){
     h+='<div class="clsp">'+(multi?'<div class="clsp-h">Parte '+(i+1)+'<button class="btn sm sec" style="margin-left:auto" onclick="clsLer();CLE.partes.splice('+i+',1);clsRender()">remover</button></div>':'');
     h+='<label class="f">Para onde vai'+hq('cls_dest')+'</label><select id="'+id+'d" onchange="clsLer();clsRender()">'+
       '<option value="">— escolha —</option>'+
-      [['motor','Motor de custos'],['frota','FROTA'],['info','Só registro (não entra no custo)']].map(([g,t])=>'<optgroup label="'+t+'">'+CLS_ORDEM.filter(k=>CLS_DEST[k].g===g).filter(k=>!(CLE.lote&&(k==='diesel'))).map(k=>'<option value="'+k+'"'+(p.d===k?' selected':'')+'>'+CLS_DEST[k].ico+' '+CLS_DEST[k].n+'</option>').join('')+'</optgroup>').join('')+'</select>';
+      [['motor','Motor de custos'],['frota','FROTA'],['imob','Imobilizado (investimento — não é custo do mês)'],['info','Só registro (não entra no custo)']].map(([g,t])=>'<optgroup label="'+t+'">'+CLS_ORDEM.filter(k=>CLS_DEST[k].g===g).filter(k=>!(CLE.lote&&(k==='diesel'))).map(k=>'<option value="'+k+'"'+(p.d===k?' selected':'')+'>'+CLS_DEST[k].ico+' '+CLS_DEST[k].n+'</option>').join('')+'</optgroup>').join('')+'</select>';
     if(p.d==='admin') h+='<label class="f">Item do administrativo</label><select id="'+id+'it">'+clsOptGrp(clsAdminItens(), p.cat&&p.item?p.cat+'||'+p.item:'')+'</select>';
     else if(p.d==='geral') h+='<label class="f">Item de gastos gerais'+hq('cls_geral')+'</label><select id="'+id+'it">'+clsOptGrp(clsGGItens(), p.cat&&p.item?p.cat+'||'+p.item:'')+'</select>';
     else if(p.d==='maquina') h+='<label class="f">Máquina / setor</label><select id="'+id+'setor">'+clsOpts(clsSetores(), p.setor||'', '— escolha —')+'</select>';
@@ -2831,7 +2832,7 @@ function clsRender(){
     else if(p.d==='mo') h+='<label class="f">Tipo</label><select id="'+id+'sub">'+clsOpts(CLS_MO_SUB, p.sub||'')+'</select>';
     else if(p.d==='imposto') h+='<label class="f">Qual</label><select id="'+id+'sub">'+clsOpts(CLS_IMP_SUB, p.sub||'')+'</select>';
     else if(p.d==='ignorar') h+='<label class="f">Por quê</label><select id="'+id+'sub">'+clsOpts(CLS_IGN_SUB, p.sub||'')+'</select>';
-    else if(p.d==='imob') h+='<label class="f">O quê (máquina, obra…)</label><input id="'+id+'obs" value="'+esc(p.obs||'')+'">';
+    else if(p.d==='imob') h+='<div class="g2"><div><label class="f">Tipo de bem</label><select id="'+id+'sub">'+clsOpts(CLS_IMOB_SUB, p.sub||'')+'</select></div><div><label class="f">Onde / para qual setor</label><select id="'+id+'onde">'+clsOpts(['Fábrica em geral'].concat(clsSetores(),['Frota','Escritório']), p.onde||'')+'</select></div></div><label class="f">O quê (ex.: pavilhão novo — estacas; fôrma tubo DN 600)</label><input id="'+id+'obs" value="'+esc(p.obs||'')+'">';
     if(multi && !CLE.lote) h+='<label class="f">Valor desta parte (R$)</label><input id="'+id+'v" inputmode="decimal" value="'+(p.v?fmtV(p.v):'')+'" oninput="clsLer();CLE.partes.forEach(x=>x.auto=false);clsTxt()">';
     h+='<div class="clsdest" id="'+id+'txt"></div></div>';
   });
@@ -2862,6 +2863,7 @@ function clsLer(){
     if(g('equip')) p.equip=g('equip').value.trim();
     if(g('sub')) p.sub=g('sub').value;
     if(g('obs')) p.obs=g('obs').value.trim();
+    if(g('onde')) p.onde=g('onde').value;
     if(g('v')) p.v=parseNum(g('v').value);
   });
 }
@@ -2995,7 +2997,7 @@ function clsAutoFixa(l){
 
 // ----- resumo por destino (mês de competência) -----
 function clsResumo(ym){
-  const R={mp:{}, maquina:{}, geral:{}, energia:0, admin:{}, diesel:{L:0,v:0}, frota:{}, mo:{}, imposto:{}, imob:0, revenda:0, ignorar:0, semCls:0, semClsN:0, total:0, notas:{}};
+  const R={mp:{}, maquina:{}, geral:{}, energia:0, admin:{}, diesel:{L:0,v:0}, frota:{}, mo:{}, imposto:{}, imob:{}, revenda:0, ignorar:0, semCls:0, semClsN:0, total:0, notas:{}};
   finLista().filter(l=>l.tipo==='pagar').forEach(l=>{
     const comp=clsComp(l).slice(0,7); if(comp!==ym) return;
     const v=+l.valor||0; R.total+=v;
@@ -3011,7 +3013,7 @@ function clsResumo(ym){
       else if(p.d==='frota'){ const k=clsEquipNome(p.equip); R.frota[k]=(R.frota[k]||0)+pv; }
       else if(p.d==='mo'){ R.mo[p.sub||'Pessoal']=(R.mo[p.sub||'Pessoal']||0)+pv; }
       else if(p.d==='imposto'){ R.imposto[p.sub||'Impostos']=(R.imposto[p.sub||'Impostos']||0)+pv; }
-      else if(p.d==='imob') R.imob+=pv; else if(p.d==='revenda') R.revenda+=pv; else if(p.d==='ignorar') R.ignorar+=pv;
+      else if(p.d==='imob'){ const k=(p.sub||'Imobilizado')+(p.onde?' · '+p.onde:''); R.imob[k]=(R.imob[k]||0)+pv; } else if(p.d==='revenda') R.revenda+=pv; else if(p.d==='ignorar') R.ignorar+=pv;
     });
   });
   R.semClsN=Object.keys(R.notas).length;
@@ -3051,8 +3053,9 @@ function clsResumoHTML(R, pdf){
   h+=bloco('🏢 Administrativo','→ motor › Administrativo › Despesas do mês', ord(R.admin).map(k=>lin(k,R.admin[k])), soma(R.admin));
   const frL=(R.diesel.v?[lin('Diesel', R.diesel.v, (R.diesel.L?fmtN(Math.round(R.diesel.L))+' L · '+fmtR(R.diesel.v/R.diesel.L)+'/L':''))]:[]).concat(ord(R.frota).map(k=>lin(k,R.frota[k],'manutenção')));
   h+=bloco('🚚 Frota','→ FROTA (compras de diesel e ordens de serviço) → motor', frL, R.diesel.v+soma(R.frota));
-  const inf=[].concat(ord(R.mo).map(k=>lin('M.O. · '+k,R.mo[k])), ord(R.imposto).map(k=>lin('Imposto · '+k,R.imposto[k])), R.imob?[lin('Investimento / obra',R.imob)]:[], R.revenda?[lin('Revenda',R.revenda)]:[], R.ignorar?[lin('Não é custo',R.ignorar)]:[]);
-  h+=bloco('📋 Só registro','não entra no custo do motor (já calculado lá, ou não é custo)', inf, soma(R.mo)+soma(R.imposto)+R.imob+R.revenda+R.ignorar);
+  const inf=[].concat(ord(R.mo).map(k=>lin('M.O. · '+k,R.mo[k])), ord(R.imposto).map(k=>lin('Imposto · '+k,R.imposto[k])), R.revenda?[lin('Revenda',R.revenda)]:[], R.ignorar?[lin('Não é custo',R.ignorar)]:[]);
+  h+=bloco('🏗️ Imobilizado','investimento — não é custo do mês; vira depreciação no motor quando o bem entra em uso', ord(R.imob).map(k=>lin(k,R.imob[k])), soma(R.imob));
+  h+=bloco('📋 Só registro','não entra no custo do motor (já calculado lá, ou não é custo)', inf, soma(R.mo)+soma(R.imposto)+R.revenda+R.ignorar);
   return h;
 }
 function pdfClass(ym){
