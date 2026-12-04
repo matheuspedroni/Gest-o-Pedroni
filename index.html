@@ -214,7 +214,7 @@ body.arrastando{user-select:none;-webkit-user-select:none;overflow-anchor:none}
 // Firebase: mesmo projeto do FROTA e do motor (gestao-de-frota-pedroni),
 // dados no ramo /gestao. Lê do motor: custos/mp/produtos e custos/mo/prodReal.
 // =====================================================================
-const VERSAO = 'v18';
+const VERSAO = 'v19';
 const firebaseConfig = {
   apiKey: "AIzaSyBqX8iLAtPTPHMIIHEBg3sGsDPVdHKq24U",
   authDomain: "gestao-de-frota-pedroni.firebaseapp.com",
@@ -372,6 +372,13 @@ const precoProd = n => precoMotor(n) || precoGestao(n);
 function precoComp(c){ return arr(c&&c.itens).reduce((s,i)=>s+(Number(i.qtd)||0)*precoProd(i.produto),0); }
 function compSemPreco(c){ return arr(c&&c.itens).filter(i=>!precoProd(i.produto)).map(i=>i.produto); }
 function existeProd(n){ return produtos().includes(n); }
+// ---------- produtos vendidos por m² (produção por peça; venda, preço e estoque por m²) ----------
+const UN_VENDA_M2=[[/^PAVER\b.*HOLAND/i,50],[/^PAVER\b.*UNISTEIN/i,39],[/^PISO\s*GRAMA/i,9]];
+function fatorM2(n){ const t=String(n||''); for(const [r,f] of UN_VENDA_M2) if(r.test(t)) return f; return 0; }
+// quantidade no estoque (m² para esses produtos). Lançamento sem unidade gravada = peças (antigo ou produção).
+function qEst(produto, qtd, un){ const f=fatorM2(produto), q=Number(qtd)||0; return (f && un!=='m2') ? q/f : q; }
+const sufM2 = n => fatorM2(n)?' m²':'';
+function fmtQ(n,q){ return fmtN(Math.round((Number(q)||0)*100)/100)+sufM2(n); }
 
 // ---------- estoque ----------
 function producoes(){
@@ -384,7 +391,7 @@ function producoes(){
         const dias=arr(l.dias);
         const data=l.data || (dias.length?dias.slice().sort().pop():'');
         const q=Number(l.qtd)||0;
-        if(data && q) out.push({data, produto:prod, qtd:q, setor, sobra:!!l.sobra});
+        if(data && q) out.push({data, produto:prod, qtd:qEst(prod,q), pecas:q, setor, sobra:!!l.sobra});
       });
     }
   }
@@ -394,9 +401,9 @@ function movsAtivas(){ const dIni=(S.estoqueInicio&&S.estoqueInicio.data)||''; r
 function saldos(){
   const ini=S.estoqueInicio||{}, dIni=ini.data||'', sal={};
   const add=(p,q)=>{ sal[p]=(sal[p]||0)+q; };
-  const si=ini.saldos||{}; for(const p in si) add(p, Number(si[p])||0);
+  const si=ini.saldos||{}; for(const p in si) add(p, qEst(p, si[p], ini.un));
   producoes().forEach(x=>{ if(!dIni||x.data>=dIni) add(x.produto,x.qtd); });
-  movsAtivas().forEach(m=>{ const sg=m.tipo==='saida'?-1:1; arr(m.itens).forEach(i=>add(i.produto, sg*(Number(i.qtd)||0))); });
+  movsAtivas().forEach(m=>{ const sg=m.tipo==='saida'?-1:1; arr(m.itens).forEach(i=>add(i.produto, sg*qEst(i.produto, i.qtd, i.un))); });
   return sal;
 }
 
@@ -523,7 +530,7 @@ function pkRender(){
   _pkLista=produtos().filter(p=>toks.every(r=>r.test(p)));
   let h='', g='';
   _pkLista.forEach((p,i)=>{ const c=categoria(p); if(c!==g){ g=c; h+='<div class="pk-g">'+c+'</div>'; }
-    h+='<div class="pk-i" onclick="pkEscolher('+i+')"><span>'+esc(p)+(ehRevenda(p)?' <i style="color:var(--blue);font-size:.72rem">revenda</i>':'')+'</span>'+(_pickPreco?'<b>'+(precoProd(p)?fmtR(precoProd(p)):'<i>sem preço</i>')+'</b>':'')+'</div>'; });
+    h+='<div class="pk-i" onclick="pkEscolher('+i+')"><span>'+esc(p)+(ehRevenda(p)?' <i style="color:var(--blue);font-size:.72rem">revenda</i>':'')+'</span>'+(_pickPreco?'<b>'+(precoProd(p)?fmtR(precoProd(p))+(fatorM2(p)?'/m²':''):'<i>sem preço</i>')+'</b>':'')+'</div>'; });
   $('pk-lista').innerHTML=h||'<div class="empty">Nenhum produto encontrado</div>';
 }
 function pkEscolher(i){ const p=_pkLista[i], cb=_pickCb; fecharPicker(); if(cb && p) cb(p); }
@@ -548,7 +555,7 @@ function entregasLista(){ return Object.values(S.entregas).filter(Boolean); }
 function entregasDe(data,per){ return entregasLista().filter(e=>(e.data||'')===data && (per==null||e.periodo===per)); }
 function ordemSort(a,b){ return (Number(a.ordem)||99)-(Number(b.ordem)||99) || (a.criado||0)-(b.criado||0); }
 function membros(cid){ return entregasLista().filter(e=>e.cargaId===cid); }
-function itensTxt(e){ const a=arr(e.itens).map(i=>fmtN(i.qtd)+'× '+i.produto); if(e.itensTxt) a.push(e.itensTxt); return a.join(' · '); }
+function itensTxt(e){ const a=arr(e.itens).map(i=>fmtN(i.qtd)+(i.un?' '+i.un+' ':'× ')+i.produto); if(e.itensTxt) a.push(e.itensTxt); return a.join(' · '); }
 function rotPer(data,per){ return data?(fmtDc(data)+' '+(PER[per]||'')).trim():'sem data'; }
 
 // ---------- tela ----------
@@ -811,7 +818,7 @@ function agendarDoOrc(oid){
   const cli=o.cliente||{};
   fecharModal(); nav='log'; render();
   abrirEntrega(null, {data:'', cliente:cli.nome||'', fone:cli.fone||'', destino:cli.obra||cli.cidade||'', orc:oid,
-    itens:arr(o.itens).map(i=>({produto:i.nome, qtd:i.qtd})), obs:''});
+    itens:arr(o.itens).map(i=>{ const x={produto:i.nome, qtd:i.qtd}; if(i.un) x.un=i.un; return x; }), obs:''});
 }
 
 // ---------- folha do dia (PDF) ----------
@@ -1040,7 +1047,19 @@ const MIGRACOES=[{flag:'nomes_2411', mapa:RENOMEAR_2411, solto:false},{flag:'nom
   {flag:'tubo_singular', regra:n=>(n && /^TUBOS\s/i.test(n)) ? ('TUBO '+String(n).slice(6)).replace(/\s+/g,' ').trim() : n}];
 let _carregados=new Set(), _migrou=false;
 function _marcaCarregado(c){ _carregados.add(c); if(!_migrou && COLS.every(x=>_carregados.has(x))){ _migrou=true; migrarNomesGestao(); } }
-async function migrarNomesGestao(){ for(const m of MIGRACOES) await migrarNomesLista(m); await migrarCamposClientes(); }
+async function migrarNomesGestao(){ for(const m of MIGRACOES) await migrarNomesLista(m); await migrarCamposClientes(); await migrarPrecosM2(); }
+// pavers e piso grama passam a ser vendidos por m²: preço da tabela da gestão que estava por peça (< R$ 20) vira por m²
+async function migrarPrecosM2(){
+  try{
+    if(DEMO){ if(localStorage.getItem('gestao_mig_precos_m2')) return; }
+    else{ if((await fb.get(fb.ref(db,'gestao/migracoes/precos_m2'))).exists()) return; }
+    const novo=Object.assign({}, S.precos||{}); let n=0;
+    Object.keys(novo).forEach(k=>{ const f=fatorM2(k), v=Number(novo[k])||0; if(f && v>0 && v<20){ novo[k]=Math.round(v*f*100)/100; n++; } });
+    if(n) salvar('precos', null, novo);
+    if(DEMO) localStorage.setItem('gestao_mig_precos_m2','1');
+    else await fb.set(fb.ref(db,'gestao/migracoes/precos_m2'), {em:Date.now(), alteracoes:n});
+  }catch(e){ console.error('migração preços m²', e); }
+}
 async function migrarCamposClientes(){
   try{
     if(DEMO){ if(localStorage.getItem('gestao_mig_cli_campos')) return; }
@@ -2011,32 +2030,32 @@ function vEstSaldo(){
   let h='<div class="card"><input value="'+esc(UI.estBusca)+'" onchange="setUI(\'estBusca\',this.value)" placeholder="buscar produto…"><div class="mut" style="margin-top:6px">Saldo = inventário + produção lançada no motor + entradas − saídas. Toque num produto para ver o histórico.</div></div><div class="card">';
   Object.keys(grupos).sort().forEach(g=>{
     h+='<div class="grp">'+g+'</div>';
-    grupos[g].forEach(p=>{ const s=sal[p]||0; h+='<div class="item" data-p="'+esc(p)+'" onclick="setUI(\'estProd\',this.dataset.p)"><div class="grow t" style="font-weight:500">'+esc(p)+'</div><div class="v '+(s<0?'neg':'')+'">'+fmtN(s)+'</div></div>'; });
+    grupos[g].forEach(p=>{ const s=sal[p]||0; h+='<div class="item" data-p="'+esc(p)+'" onclick="setUI(\'estProd\',this.dataset.p)"><div class="grow t" style="font-weight:500">'+esc(p)+'</div><div class="v '+(s<0?'neg':'')+'">'+fmtQ(p,s)+'</div></div>'; });
   });
   return h+(lista.length?'':'<div class="empty">Nenhum produto</div>')+'</div>';
 }
 function vEstProd(p){
   const ini=S.estoqueInicio||{}, dIni=ini.data||'';
   const ev=[];
-  if(ini.saldos && ini.saldos[p]!=null) ev.push({data:dIni, t:'Inventário', q:Number(ini.saldos[p])||0, inv:true});
-  producoes().filter(x=>x.produto===p && (!dIni||x.data>=dIni)).forEach(x=>ev.push({data:x.data, t:'Produção ('+x.setor+')'+(x.sobra?' · sobra':''), q:x.qtd}));
-  movsAtivas().forEach(m=>arr(m.itens).forEach(i=>{ if(i.produto===p){ const sg=m.tipo==='saida'?-1:1; ev.push({data:m.data, t:(m.tipo==='saida'?'Saída':m.tipo==='ajuste'?'Ajuste':'Entrada')+(m.origem==='nota'?' c/ nota':m.tipo==='saida'?' s/ nota':'')+(m.cliente?' · '+m.cliente:'')+(m.obs?' · '+m.obs:''), q:sg*(Number(i.qtd)||0), mid:m.id}); } }));
+  if(ini.saldos && ini.saldos[p]!=null) ev.push({data:dIni, t:'Inventário', q:qEst(p, ini.saldos[p], ini.un), inv:true});
+  producoes().filter(x=>x.produto===p && (!dIni||x.data>=dIni)).forEach(x=>ev.push({data:x.data, t:'Produção ('+x.setor+')'+(x.sobra?' · sobra':'')+(fatorM2(p)?' · '+fmtN(x.pecas)+' peças':''), q:x.qtd}));
+  movsAtivas().forEach(m=>arr(m.itens).forEach(i=>{ if(i.produto===p){ const sg=m.tipo==='saida'?-1:1; ev.push({data:m.data, t:(m.tipo==='saida'?'Saída':m.tipo==='ajuste'?'Ajuste':'Entrada')+(m.origem==='nota'?' c/ nota':m.tipo==='saida'?' s/ nota':'')+(m.cliente?' · '+m.cliente:'')+(m.obs?' · '+m.obs:''), q:sg*qEst(p, i.qtd, i.un), mid:m.id}); } }));
   ev.sort((a,b)=>(a.data||'').localeCompare(b.data||'') || (b.inv?1:0)-(a.inv?1:0));
   let run=0; ev.forEach(e=>{ run+=e.q; e.s=run; });
-  let h='<div class="acts"><button class="btn sec sm" onclick="setUI(\'estProd\',null)">◀ voltar</button></div><div class="card"><h3>'+esc(p)+'<span class="r">'+fmtN(run)+'</span></h3>';
-  h+=ev.length?ev.slice().reverse().map(e=>'<div class="item" '+(e.mid?'onclick="abrirMovEdit(\''+e.mid+'\')"':'')+'><div class="grow"><div class="t" style="font-weight:500">'+esc(e.t)+'</div><div class="s">'+fmtD(e.data)+' · saldo '+fmtN(e.s)+'</div></div><div class="v '+(e.q<0?'neg':'pos')+'">'+(e.q>0?'+':'')+fmtN(e.q)+'</div></div>').join(''):'<div class="empty">Sem movimentos</div>';
+  let h='<div class="acts"><button class="btn sec sm" onclick="setUI(\'estProd\',null)">◀ voltar</button></div><div class="card"><h3>'+esc(p)+'<span class="r">'+fmtQ(p,run)+'</span></h3>'+(fatorM2(p)?'<div class="mut" style="margin-bottom:6px">Estoque em m² ('+fatorM2(p)+' peças por m²). A produção do motor vem em peças e é convertida.</div>':'');
+  h+=ev.length?ev.slice().reverse().map(e=>'<div class="item" '+(e.mid?'onclick="abrirMovEdit(\''+e.mid+'\')"':'')+'><div class="grow"><div class="t" style="font-weight:500">'+esc(e.t)+'</div><div class="s">'+fmtD(e.data)+' · saldo '+fmtQ(p,e.s)+'</div></div><div class="v '+(e.q<0?'neg':'pos')+'">'+(e.q>0?'+':'')+fmtQ(p,e.q)+'</div></div>').join(''):'<div class="empty">Sem movimentos</div>';
   return h+'</div>';
 }
 function vEstSemana(){
   const ini=UI.estSem, fim=addDias(ini,6);
   const prod={}, sai={}, ent={};
   producoes().filter(x=>x.data>=ini&&x.data<=fim).forEach(x=>prod[x.produto]=(prod[x.produto]||0)+x.qtd);
-  Object.values(S.movs).filter(m=>m&&m.data>=ini&&m.data<=fim).forEach(m=>arr(m.itens).forEach(i=>{ const o=m.tipo==='saida'?sai:ent; o[i.produto]=(o[i.produto]||0)+(Number(i.qtd)||0); }));
+  Object.values(S.movs).filter(m=>m&&m.data>=ini&&m.data<=fim).forEach(m=>arr(m.itens).forEach(i=>{ const o=m.tipo==='saida'?sai:ent; o[i.produto]=(o[i.produto]||0)+qEst(i.produto, i.qtd, i.un); }));
   const ps=Array.from(new Set(Object.keys(prod).concat(Object.keys(sai),Object.keys(ent)))).sort();
   let h='<div class="wk"><button class="btn sm sec" onclick="setUI(\'estSem\',addDias(UI.estSem,-7))">◀</button><b>Semana '+fmtD(ini)+' a '+fmtD(fim)+'</b><button class="btn sm sec" onclick="setUI(\'estSem\',addDias(UI.estSem,7))">▶</button></div>';
   h+='<div class="acts"><button class="btn sec sm" onclick="pdfSemanaEst()">⎙ Relatório da semana (PDF)</button></div>';
   h+='<div class="card"><div class="prc" style="font-weight:700;color:var(--mut);grid-template-columns:1fr 60px 60px 60px"><span>Produto</span><span style="text-align:right">Prod.</span><span style="text-align:right">Saída</span><span style="text-align:right">Entr./aj.</span></div>';
-  h+=ps.length?ps.map(p=>'<div class="prc" style="grid-template-columns:1fr 60px 60px 60px"><span>'+esc(p)+'</span><span style="text-align:right" class="pos">'+(prod[p]?fmtN(prod[p]):'')+'</span><span style="text-align:right" class="neg">'+(sai[p]?fmtN(sai[p]):'')+'</span><span style="text-align:right">'+(ent[p]?fmtN(ent[p]):'')+'</span></div>').join(''):'<div class="empty">Sem produção nem saídas nesta semana</div>';
+  h+=ps.length?ps.map(p=>'<div class="prc" style="grid-template-columns:1fr 60px 60px 60px"><span>'+esc(p)+'</span><span style="text-align:right" class="pos">'+(prod[p]?fmtQ(p,prod[p]):'')+'</span><span style="text-align:right" class="neg">'+(sai[p]?fmtQ(p,sai[p]):'')+'</span><span style="text-align:right">'+(ent[p]?fmtQ(p,ent[p]):'')+'</span></div>').join(''):'<div class="empty">Sem produção nem saídas nesta semana</div>';
   return h+'</div>';
 }
 function vEstMovs(){
@@ -2087,8 +2106,8 @@ function vPrecos(){
   h+='<div class="card"><h3>Produtos de revenda'+hq('revenda')+'<span class="r"><button class="btn sm sec" onclick="addRevenda()">+ adicionar</button></span></h3>'+(rv.length?rv.map(r=>'<div class="prc" style="grid-template-columns:1fr 34px"><span>'+esc(r.nome)+'</span><button class="btn sm sec" onclick="rmRevenda(\''+r.id+'\')">✕</button></div>').join(''):'<div class="mut">Nenhum. Produtos comprados prontos para revender, que não passam pelo motor.</div>')+'</div><div class="card">';
   let g='';
   _listaPrecos.forEach((p,i)=>{ const c=categoria(p); if(c!==g){ g=c; h+='<div class="grp">'+c+'</div>'; } const pm=precoMotor(p), pg=precoGestao(p);
-    if(pm) h+='<div class="prc"><span>'+esc(p)+' <span class="tag nota">motor</span>'+(pg&&Math.abs(pg-pm)>0.004?'<br><small class="mut">tabela da gestão: '+fmtR(pg)+' (não usado)</small>':'')+'</span><b style="text-align:right">'+fmtR(pm)+'</b></div>';
-    else h+='<div class="prc"><span>'+esc(p)+'</span><input inputmode="decimal" value="'+(pg?fmtV(pg):'')+'" placeholder="R$" onchange="salvarPreco('+i+',this.value)"></div>'; });
+    if(pm) h+='<div class="prc"><span>'+esc(p)+(fatorM2(p)?' <b class="mut">por m²</b>':'')+' <span class="tag nota">motor</span>'+(pg&&Math.abs(pg-pm)>0.004?'<br><small class="mut">tabela da gestão: '+fmtR(pg)+' (não usado)</small>':'')+'</span><b style="text-align:right">'+fmtR(pm)+'</b></div>';
+    else h+='<div class="prc"><span>'+esc(p)+(fatorM2(p)?' <b class="mut">por m²</b>':'')+'</span><input inputmode="decimal" value="'+(pg?fmtV(pg):'')+'" placeholder="'+(fatorM2(p)?'R$/m²':'R$')+'" onchange="salvarPreco('+i+',this.value)"></div>'; });
   return h+'</div>';
 }
 function vCli(){
@@ -2239,7 +2258,7 @@ function salvarFin(){
 let ME=null;
 function abrirMov(tipo, m){
   ME=m?JSON.parse(JSON.stringify(m)):{id:null, tipo, origem:'manual', data:hoje(), itens:[{produto:'',qtd:''}], cliente:'', obs:''};
-  ME.itens=arr(ME.itens); if(!ME.itens.length) ME.itens=[{produto:'',qtd:''}];
+  ME.itens=arr(ME.itens).map(i=>(fatorM2(i.produto)&&i.un!=='m2'&&i.qtd!=='')?Object.assign({}, i, {qtd:qEst(i.produto,i.qtd), un:'m2'}):i); if(!ME.itens.length) ME.itens=[{produto:'',qtd:''}];
   meRender();
 }
 function abrirMovEdit(id){ const m=S.movs[id]; if(m) abrirMov(m.tipo, m); }
@@ -2251,14 +2270,14 @@ function meRender(){
     '<div class="g2"><div><label class="f">Data</label><input type="date" value="'+m.data+'" onchange="ME.data=this.value"></div>'+
     '<div><label class="f">'+(saida?'Cliente':'Referência')+hq('me_cliente')+'</label><input list="dl-pess" value="'+esc(m.cliente||'')+'" oninput="ME.cliente=this.value"></div></div>'+
     '<label class="f">Produtos</label>'+
-    m.itens.map((i,k)=>'<div class="lin">'+campoProd(i.produto,'ME.itens['+k+'].produto=v;meRender()')+'<input inputmode="decimal" placeholder="qtd" value="'+(i.qtd===''?'':fmtN(i.qtd))+'" oninput="ME.itens['+k+'].qtd=this.value"><button class="btn sm sec" onclick="ME.itens.splice('+k+',1);if(!ME.itens.length)ME.itens.push({produto:\'\',qtd:\'\'});meRender()">✕</button></div>').join('')+
+    m.itens.map((i,k)=>'<div class="lin">'+campoProd(i.produto,'ME.itens['+k+'].produto=v;meRender()')+'<input inputmode="decimal" placeholder="'+(fatorM2(i.produto)?'m²':'qtd')+'" value="'+(i.qtd===''?'':fmtN(i.qtd))+'" oninput="ME.itens['+k+'].qtd=this.value"><button class="btn sm sec" onclick="ME.itens.splice('+k+',1);if(!ME.itens.length)ME.itens.push({produto:\'\',qtd:\'\'});meRender()">✕</button></div>').join('')+
     '<button class="btn sm sec" onclick="ME.itens.push({produto:\'\',qtd:\'\'});meRender()">+ produto</button>'+
     '<label class="f">Observação</label><input value="'+esc(m.obs||'')+'" oninput="ME.obs=this.value">'+
     '<div class="mfoot"><button class="btn" onclick="salvarMov()">Salvar</button><button class="btn sec" onclick="fecharModal()">Cancelar</button>'+(m.id?'<button class="btn bad" style="margin-left:auto" onclick="if(confirm(\'Excluir este movimento?\')){excluir(\'movs\',ME.id);fecharModal()}">Excluir</button>':'')+'</div>');
 }
 function salvarMov(){
   const m=ME;
-  const itens=m.itens.map(i=>({produto:String(i.produto||'').trim(), qtd:parseNum(i.qtd)})).filter(i=>i.produto && i.qtd);
+  const itens=m.itens.map(i=>{ const pr=String(i.produto||'').trim(), o={produto:pr, qtd:parseNum(i.qtd)}; if(fatorM2(pr)) o.un='m2'; return o; }).filter(i=>i.produto && i.qtd);
   if(!itens.length){ alert('Informe ao menos um produto com quantidade.'); return; }
   const fora=itens.filter(i=>!existeProd(i.produto)).map(i=>i.produto);
   if(fora.length && !confirm('Não encontrei na lista de produtos:\n'+fora.join('\n')+'\n\nSalvar assim mesmo?')) return;
@@ -2272,7 +2291,7 @@ function abrirInventario(){
   const ps=Array.from(new Set(produtos().concat(Object.keys(sal))));
   window._invLista=ps;
   let g='', rows='';
-  ps.forEach((p,i)=>{ const c=categoria(p); if(c!==g){ g=c; rows+='<div class="grp">'+c+'</div>'; } rows+='<div class="prc"><span>'+esc(p)+'</span><input id="inv-'+i+'" inputmode="decimal" value="'+fmtN(sal[p]||0)+'"></div>'; });
+  ps.forEach((p,i)=>{ const c=categoria(p); if(c!==g){ g=c; rows+='<div class="grp">'+c+'</div>'; } rows+='<div class="prc"><span>'+esc(p)+(fatorM2(p)?' <b class="mut">(m²)</b>':'')+'</span><input id="inv-'+i+'" inputmode="decimal" value="'+fmtN(Math.round((sal[p]||0)*100)/100)+'"></div>'; });
   abrirModal('<h2>Inventário (contagem)<button class="ico x" onclick="fecharModal()">✕</button></h2>'+
     '<div class="warnbox">Lance o que foi contado no pátio. O estoque passa a partir desta contagem: produção e saídas anteriores à data deixam de contar. Os campos já vêm com o saldo atual — corrija só o que diferir.</div>'+
     '<label class="f">Data da contagem'+hq('inv')+'</label><input type="date" id="inv-data" value="'+hoje()+'">'+rows+
@@ -2282,7 +2301,7 @@ function salvarInventario(){
   const data=$('inv-data').value; if(!data){ alert('Informe a data.'); return; }
   const saldosN={}; window._invLista.forEach((p,i)=>{ const v=parseNum($('inv-'+i).value); if(v) saldosN[p]=v; });
   if(!confirm('Gravar inventário de '+fmtD(data)+'? O saldo passa a partir desta contagem.')) return;
-  salvar('estoqueInicio', null, {data, saldos:saldosN, gravado:Date.now()});
+  salvar('estoqueInicio', null, {data, saldos:saldosN, gravado:Date.now(), un:'m2'});
   fecharModal();
 }
 
@@ -2434,7 +2453,7 @@ function oeRender(){
       ? '<span style="flex:1"><span class="tag semnota">digitável</span><input style="margin-top:5px" value="'+esc(i.nome)+'" placeholder="descreva o item (ex.: LAJE p/ TAMPA 1,20 x 0,80 esp. 8 cm)" oninput="OE.itens['+k+'].nome=this.value"></span>'
       : '<span>'+(i.tipo==='comp'?'<span class="tag nota">composição</span> ':'')+esc(i.nome)+'</span>')+'<button class="btn sm sec" onclick="OE.itens.splice('+k+',1);oeRender()">✕</button></div>'+
     (i.tipo==='comp'?'<div class="cp">'+i.comp.map(c=>fmtN(c.qtd)+'× '+esc(c.produto)).join(' + ')+'</div>':'')+
-    '<div class="g3"><div><label class="f">Qtd</label><input inputmode="decimal" value="'+fmtN(i.qtd)+'" oninput="OE.itens['+k+'].qtd=this.value;oeTot()"></div><div><label class="f">Unitário (R$)</label><input inputmode="decimal" value="'+fmtV(parseNum(i.unit))+'" oninput="OE.itens['+k+'].unit=this.value;oeTot()"></div><div class="lt" id="oe-lt-'+k+'"></div></div></div>').join(''):'<div class="empty">Nenhum item ainda</div>';
+    '<div class="g3"><div><label class="f">Qtd'+(i.un?' ('+esc(i.un)+')':'')+'</label><input inputmode="decimal" value="'+fmtN(i.qtd)+'" oninput="OE.itens['+k+'].qtd=this.value;oeTot()"></div><div><label class="f">Unitário (R$'+(i.un?'/'+esc(i.un):'')+')</label><input inputmode="decimal" value="'+fmtV(parseNum(i.unit))+'" oninput="OE.itens['+k+'].unit=this.value;oeTot()"></div><div class="lt" id="oe-lt-'+k+'"></div></div></div>').join(''):'<div class="empty">Nenhum item ainda</div>';
   h+='<div class="oel"><div class="row"><button type="button" class="btn grow" onclick="abrirPicker(oeAddProd,true)">+ Adicionar produto</button><button type="button" class="btn sec" onclick="OE.itens.push({tipo:\'avulso\',nome:\'\',qtd:1,unit:0});oeRender();setTimeout(()=>{const L=document.querySelectorAll(\'#modal .oel .nm input\');L.length&&L[L.length-1].focus()},50)">+ Item digitável</button>'+hq('orc_avulso')+'</div>'+
     (comps.length?'<label class="f">Adicionar composição (fossa / caixa)</label><div class="row"><select id="oe-addc" class="grow" style="width:auto">'+(function(){ let o='', g=null; comps.slice().sort((a,b)=>(a.grupo||'').localeCompare(b.grupo||'')||(a.nome||'').localeCompare(b.nome||'','pt-BR',{numeric:true})).forEach(c=>{ if((c.grupo||'Outras')!==g){ if(g!==null) o+='</optgroup>'; g=c.grupo||'Outras'; o+='<optgroup label="'+esc(g)+'">'; } o+='<option value="'+c.id+'">'+esc(c.nome)+' — '+fmtR(precoComp(c))+'</option>'; }); return o+(g!==null?'</optgroup>':''); })()+'</select><button class="btn sm" onclick="oeAddComp()">+</button></div>':'<div class="mut" style="margin-top:6px">Cadastre composições na aba Composições para orçar fossas e caixas pela soma das peças.</div>')+'</div>';
   h+='<div class="g2"><div><label class="f">Desconto (%)'+hq('orc_desc')+'</label><input inputmode="decimal" value="'+(parseNum(o.descontoPct)?fmtN(o.descontoPct):'')+'" oninput="OE.descontoPct=this.value;oeTot()"></div><div><label class="f">Frete (R$)</label><input inputmode="decimal" value="'+(parseNum(o.frete)?fmtV(parseNum(o.frete)):'')+'" oninput="OE.frete=this.value;oeTot()"></div></div>';
@@ -2463,7 +2482,8 @@ function oeCliObj(c){ c=cliSeparar(c); OE.cliente={}; CLI_CAMPOS.forEach(([k])=>
 function oeCli(id){ const c=S.clientes[id]&&cliSeparar(S.clientes[id]); if(!c) return; OE.cliente={}; CLI_CAMPOS.forEach(([k])=>{ OE.cliente[k]=c[k]||''; $('oc-'+k).value=c[k]||''; }); }
 function oeAddProd(n){
   if(!n) return;
-  OE.itens.push({tipo:'prod', nome:n, qtd:1, unit:precoProd(n)});
+  const it={tipo:'prod', nome:n, qtd:1, unit:precoProd(n)}; if(fatorM2(n)) it.un='m²';
+  OE.itens.push(it);
   if(!precoProd(n)) setTimeout(()=>alert('Este produto está sem preço na tabela — digite o unitário.'),50);
   oeRender();
 }
@@ -2477,7 +2497,7 @@ function oeAddComp(){
 function oeMontar(){
   const o=OE, t=oeTotais();
   const cli={}; CLI_CAMPOS.forEach(([k])=>cli[k]=String((o.cliente||{})[k]||'').trim()); cliCompor(cli);
-  const itens=o.itens.map(i=>{ const x={tipo:i.tipo, nome:String(i.nome||'').trim(), qtd:parseNum(i.qtd), unit:parseNum(i.unit)}; if(i.tipo==='comp'){ x.comp=arr(i.comp); x.descricao=i.descricao||''; x.compId=i.compId||''; } return x; }).filter(i=>i.qtd>0 && i.nome);
+  const itens=o.itens.map(i=>{ const x={tipo:i.tipo, nome:String(i.nome||'').trim(), qtd:parseNum(i.qtd), unit:parseNum(i.unit)}; if(i.un) x.un=i.un; if(i.tipo==='comp'){ x.comp=arr(i.comp); x.descricao=i.descricao||''; x.compId=i.compId||''; } return x; }).filter(i=>i.qtd>0 && i.nome);
   return Object.assign({}, o, {cliente:cli, itens, validade:parseInt(o.validade)||15, descontoPct:parseNum(o.descontoPct), frete:parseNum(o.frete), subtotal:t.sub, desconto:t.desc, total:t.total});
 }
 function salvarOrc(pdf, silencioso){
@@ -2507,8 +2527,8 @@ function statusOrc(st){
 // peças que saem do estoque (composição vira as peças)
 function itensEstoque(o){
   const tot={};
-  arr(o.itens).forEach(i=>{ if(i.tipo==='avulso') return; if(i.tipo==='comp') arr(i.comp).forEach(c=>tot[c.produto]=(tot[c.produto]||0)+(Number(c.qtd)||0)*(Number(i.qtd)||0)); else tot[i.nome]=(tot[i.nome]||0)+(Number(i.qtd)||0); });
-  return Object.keys(tot).map(p=>({produto:p, qtd:tot[p]}));
+  arr(o.itens).forEach(i=>{ if(i.tipo==='avulso') return; if(i.tipo==='comp') arr(i.comp).forEach(c=>tot[c.produto]=(tot[c.produto]||0)+qEst(c.produto,(Number(c.qtd)||0)*(Number(i.qtd)||0))); else tot[i.nome]=(tot[i.nome]||0)+qEst(i.nome, i.qtd, i.un==='m²'?'m2':i.un); });
+  return Object.keys(tot).map(p=>{ const o={produto:p, qtd:Math.round(tot[p]*10000)/10000}; if(fatorM2(p)) o.un='m2'; return o; });
 }
 // Aprovado + SEM nota → tem saída no estoque (criada/atualizada aqui).
 // Com nota, aberto ou perdido → não tem (a saída com nota vem do arquivo). Remove se existia.
@@ -2588,7 +2608,7 @@ function pdfOrcamento(o, w){
   h+='<table class="it"><thead><tr><th style="width:26px">#</th><th>Descrição</th><th class="r">Qtd</th><th class="r">Unitário</th><th class="r">Total</th></tr></thead><tbody>'+
     arr(o.itens).map((i,k)=>'<tr><td>'+(k+1)+'</td><td><b>'+esc(i.nome)+'</b>'+(i.descricao?'<div class="cp">'+esc(i.descricao)+'</div>':'')+
       (i.tipo==='comp'?'<div class="cp"><b>Composição:</b> '+arr(i.comp).map(x=>fmtN(x.qtd)+'× '+esc(x.produto)).join(' · ')+'</div>':'')+'</td>'+
-      '<td class="r">'+fmtN(i.qtd)+'</td><td class="r">'+fmtR(i.unit)+'</td><td class="r"><b>'+fmtR((Number(i.qtd)||0)*(Number(i.unit)||0))+'</b></td></tr>').join('')+'</tbody></table>';
+      '<td class="r">'+fmtN(i.qtd)+(i.un?' '+esc(i.un):'')+'</td><td class="r">'+fmtR(i.unit)+(i.un?'<span style="font-size:8.5px">/'+esc(i.un)+'</span>':'')+'</td><td class="r"><b>'+fmtR((Number(i.qtd)||0)*(Number(i.unit)||0))+'</b></td></tr>').join('')+'</tbody></table>';
   h+='<div class="tt"><div><span>Subtotal</span><span>'+fmtR(o.subtotal)+'</span></div>'+(o.desconto?'<div><span>Desconto ('+fmtN(o.descontoPct)+'%)</span><span>−'+fmtR(o.desconto)+'</span></div>':'')+
     (o.frete?'<div><span>Frete</span><span>'+fmtR(o.frete)+'</span></div>':'')+'<div class="g"><span>TOTAL</span><span>'+fmtR(o.total)+'</span></div></div>';
   h+='<div class="box" style="margin-top:14px"><h4>Condições comerciais</h4><div class="cond"><b>Pagamento</b><span>'+esc(o.pagamento||'—')+'</span><b>Prazo de entrega</b><span>'+esc(o.prazo||'—')+'</span><b>Frete</b><span>'+esc(o.freteTxt||'—')+'</span><b>Validade</b><span>'+(parseInt(o.validade)||15)+' dias ('+fmtD(val)+')</span>'+(rs.nome?'<b>Atendimento</b><span>'+esc(rs.nome)+(rs.fone?' · '+esc(rs.fone):'')+'</span>':'')+'</div>'+
@@ -2600,11 +2620,11 @@ function pdfSemanaEst(){
   const ini=UI.estSem, fim=addDias(ini,6), sal=saldos();
   const prod={}, sai={}, ent={};
   producoes().filter(x=>x.data>=ini&&x.data<=fim).forEach(x=>prod[x.produto]=(prod[x.produto]||0)+x.qtd);
-  Object.values(S.movs).filter(m=>m&&m.data>=ini&&m.data<=fim).forEach(m=>arr(m.itens).forEach(i=>{ const o=m.tipo==='saida'?sai:ent; o[i.produto]=(o[i.produto]||0)+(Number(i.qtd)||0); }));
+  Object.values(S.movs).filter(m=>m&&m.data>=ini&&m.data<=fim).forEach(m=>arr(m.itens).forEach(i=>{ const o=m.tipo==='saida'?sai:ent; o[i.produto]=(o[i.produto]||0)+qEst(i.produto, i.qtd, i.un); }));
   const ps=Array.from(new Set(Object.keys(prod).concat(Object.keys(sai),Object.keys(ent)))).sort();
   let h=cabecalho('ESTOQUE — SEMANA', '', [['Semana',fmtDc(ini)+' a '+fmtD(fim)],['Emitido em',fmtD(hoje())]]);
   h+='<div class="sec">Movimento da semana</div>'+(ps.length?'<table class="rl"><thead><tr><th>Produto</th><th class="r">Produzido</th><th class="r">Saídas</th><th class="r">Entradas/ajustes</th><th class="r">Saldo atual</th></tr></thead><tbody>'+
-    ps.map(p=>'<tr><td>'+esc(p)+'</td><td class="r">'+(prod[p]?fmtN(prod[p]):'')+'</td><td class="r">'+(sai[p]?fmtN(sai[p]):'')+'</td><td class="r">'+(ent[p]?fmtN(ent[p]):'')+'</td><td class="r">'+fmtN(sal[p]||0)+'</td></tr>').join('')+'</tbody></table>':'<div class="sm">Sem movimento.</div>');
+    ps.map(p=>'<tr><td>'+esc(p)+'</td><td class="r">'+(prod[p]?fmtQ(p,prod[p]):'')+'</td><td class="r">'+(sai[p]?fmtQ(p,sai[p]):'')+'</td><td class="r">'+(ent[p]?fmtQ(p,ent[p]):'')+'</td><td class="r">'+fmtN(sal[p]||0)+'</td></tr>').join('')+'</tbody></table>':'<div class="sm">Sem movimento.</div>');
   const comS=Object.keys(sal).filter(p=>sal[p]).sort();
   h+='<div class="sec">Saldo de todos os produtos</div><table class="rl"><thead><tr><th>Produto</th><th class="r">Saldo</th></tr></thead><tbody>'+comS.map(p=>'<tr><td>'+esc(p)+'</td><td class="r '+(sal[p]<0?'neg':'')+'">'+fmtN(sal[p])+'</td></tr>').join('')+'</tbody></table>';
   abrirImpressao('Estoque semana '+fmtD(ini), h+rodape());
