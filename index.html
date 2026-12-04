@@ -180,6 +180,7 @@ body.arrastando{user-select:none;-webkit-user-select:none;overflow-anchor:none}
 .selwrap{position:sticky;top:59px;z-index:30;margin:-4px -14px 10px;padding:0 14px}
 .selbar{background:var(--surf2);border:1px solid var(--rebar);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:8px;box-shadow:0 6px 20px rgba(0,0,0,.4)}
 .chk{width:22px;height:22px;border-radius:6px;border:2px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:14px;font-weight:800;color:#fff;flex-shrink:0}
+.clsbox{border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:12px;background:var(--surf2,rgba(0,0,0,.02))}.clshd{font-weight:700;font-size:14px}.clsp{border-top:1px dashed var(--line);margin-top:8px;padding-top:6px}.clsp:first-child{border-top:0;margin-top:0;padding-top:0}.clsp-h{display:flex;align-items:center;font-weight:600;font-size:13px}.clsdest{font-size:12.5px;line-height:1.45;margin-top:6px;color:var(--txt2,var(--mut))}.cls-s{color:var(--mut)}
 .item.selon{background:var(--rebar-dim)}.item.selon .chk{background:var(--rebar);border-color:var(--rebar)}
 </style>
 </head>
@@ -213,7 +214,7 @@ body.arrastando{user-select:none;-webkit-user-select:none;overflow-anchor:none}
 // Firebase: mesmo projeto do FROTA e do motor (gestao-de-frota-pedroni),
 // dados no ramo /gestao. Lê do motor: custos/mp/produtos e custos/mo/prodReal.
 // =====================================================================
-const VERSAO = 'v17';
+const VERSAO = 'v18';
 const firebaseConfig = {
   apiKey: "AIzaSyBqX8iLAtPTPHMIIHEBg3sGsDPVdHKq24U",
   authDomain: "gestao-de-frota-pedroni.firebaseapp.com",
@@ -291,7 +292,7 @@ function fmtDc(iso){ if(!iso) return '—'; const [y,m,d]=iso.split('-'); return
 const numOrc = n => String(n||0).padStart(4,'0');
 
 // ---------- dados ----------
-const COLS=['config','clientes','composicoes','precos','orcamentos','estoqueInicio','movs','fin','entregas','cargas','revenda','compras','fornecedores','fixas'];
+const COLS=['config','clientes','composicoes','precos','orcamentos','estoqueInicio','movs','fin','entregas','cargas','revenda','compras','fornecedores','fixas','classmem'];
 const S={}; COLS.forEach(c=>S[c]={});
 const EXT={produtos:null, prodReal:{}};
 
@@ -305,6 +306,7 @@ function iniciarDados(){
   if(DEMO){
     COLS.forEach(c=>{ try{ S[c]=JSON.parse(localStorage.getItem('gestao_'+c)||'{}')||{}; }catch(e){ S[c]={}; } });
     try{ EXT.prodReal=JSON.parse(localStorage.getItem('custos_prodReal_demo')||'{}')||{}; }catch(e){}
+    ['frota','os','diesel'].forEach(c=>{ try{ EXT[c]=JSON.parse(localStorage.getItem('demo_root_'+c)||'{}')||{}; }catch(e){ EXT[c]={}; } });
     setSync('demo');
     setTimeout(migrarNomesGestao,0);
     return;
@@ -322,6 +324,12 @@ function iniciarDados(){
   // preço de venda digitado no Preço Final do motor (custos/preco/tabela, chave 'p'+id do produto)
   fb.onValue(fb.ref(db,'custos/preco/tabela'), snap=>{ EXT.tabelaMotor=_desanitizeKeys(snap.val()||{})||{}; agendaRender(); });
   fb.onValue(fb.ref(db,'custos/mo/prodReal'), snap=>{ EXT.prodReal=_desanitizeKeys(snap.val()||{})||{}; agendaRender(); });
+  // listas do motor e do FROTA usadas na classificação das notas
+  const ext=(path,k)=>fb.onValue(fb.ref(db,path), snap=>{ EXT[k]=snap.val(); agendaRender(); }, err=>console.warn('ext '+path, err));
+  ext('frota','frota'); ext('os','os'); ext('diesel','diesel');
+  ext('custos/maq/setores','maqSetores'); ext('custos/maq/gg','maqGG'); ext('custos/maq/ggCustom','maqGGCustom');
+  ext('custos/admin/extraCats','adminExtra'); ext('custos/admin/excluidos','adminExcl');
+  ext('custos/mp/agregados','mpAgregados'); ext('custos/mp/aco','mpAco'); ext('custos/mp/embalagem','mpEmb');
   fb.onValue(fb.ref(db,'.info/connected'), s=>setSync(s.val()?'ok':'off'));
 }
 
@@ -481,6 +489,15 @@ const AJUDAS={
  comp_nome:{t:'Montar composição',c:'<p>Dê o nome que vai no orçamento e escolha as peças e quantidades.</p><p>O preço aparece embaixo, somando a tabela de preços. Peça sem preço aparece em amarelo.</p>'},
  cfg_emp:{t:'Dados da empresa',c:'<p>Saem no cabeçalho e no rodapé de todos os orçamentos e relatórios.</p>'},
  cfg_logo:{t:'Logo',c:'<p>Sem escolher imagem, o app usa a logo A=P Pedroni padrão. Escolha outra só se quiser trocar.</p>'},
+ cls:{t:'Classificação das notas',c:'<p>Toda conta a pagar diz <b>o que é</b> e <b>para onde vai</b>. É daqui que, a partir de <b>janeiro de 2027</b>, os outros apps pegam os gastos — você não digita de novo em lugar nenhum.</p><p><b>Motor de custos</b> (lê daqui sozinho): matéria-prima/aço/embalagem (preço de compra), custo direto de cada máquina, gastos gerais da fábrica, energia e despesas administrativas.</p><p><b>FROTA</b> (o app grava lá): compras de diesel (preço por litro) e manutenção de caminhões, empilhadeiras e guindastes (vira ordem de serviço do equipamento). No FROTA fica só o lançamento dos abastecimentos.</p><p><b>Só registro</b>: salários, encargos, benefícios, EPI, impostos, investimentos, revenda e o que não é custo. O motor já calcula M.O. e impostos pelo cadastro dele — por isso não entram de novo (não duplica).</p><p>Uma nota parcelada tem <b>uma</b> classificação, que vale para todas as parcelas. Notas de antes de 01/2027 podem ser classificadas, mas ficam só registradas aqui.</p>'},
+ cls_comp:{t:'Data da nota (competência)',c:'<p>A data em que a nota foi <b>emitida</b> (ou o mês a que o gasto pertence). O custo entra no mês dessa data, não no do vencimento nem no do pagamento.</p><p>Ex.: nota de cimento de 10/02 paga em 3 boletos (março, abril, maio) → o custo é de <b>fevereiro</b>.</p>'},
+ cls_det:{t:'O que é',c:'<p>Escreva o que foi comprado ou o serviço feito, com detalhe: material, quantidade, máquina, motivo. Isso sai no relatório do mês e no FROTA (descrição da OS).</p><p>Ex.: "Troca do rolamento do vibrador da PWR + mão de obra", "2 pneus 295/80 do caminhão IVECO".</p>'},
+ cls_dest:{t:'Para onde vai',c:'<p><b>🧱 Matéria-prima</b>: areia, pó, brita, cimento, aditivo, aço, embalagem. Informe a quantidade: o motor tira o preço por unidade.</p><p><b>⚙️ Custo direto</b>: gasto de UMA máquina/setor (peça, conserto, molde, manutenção da PWR, da LKR…).</p><p><b>🏭 Gasto geral</b>: da fábrica toda (manutenção do galpão, pátio, água, gás, ferramentas, limpeza, seguro). O motor rateia entre os setores.</p><p><b>⚡ Energia</b>: a conta de luz da fábrica.</p><p><b>🏢 Administrativo</b>: escritório, contador, bancos, sistemas, marketing, seguros administrativos.</p><p><b>⛽ Diesel</b>: compra para o tanque (informe os litros). <b>🚚 Frota</b>: manutenção, peças e pneus de um caminhão, empilhadeira ou guindaste do FROTA.</p><p><b>👷 M.O.</b>, <b>🧾 impostos</b>, <b>🏗️ investimento</b>, <b>📦 revenda</b>, <b>⛔ não é custo</b>: só registro.</p><p>Frete e pedágio de compra de material → matéria-prima, marcando "é só o frete".</p>'},
+ cls_geral:{t:'Gastos gerais',c:'<p>Os mesmos itens da aba Gastos gerais do motor. O critério de rateio (por produção, horas ou pessoas) é o que está escolhido lá, em cada item.</p><p>Precisa de um item novo? Crie no motor (+ item personalizado) e ele aparece aqui.</p>'},
+ cls_mp:{t:'Matéria-prima',c:'<p>Escolha o material do motor e informe a <b>quantidade da nota</b> na unidade de compra (m³, t, rolo, painel…).</p><p>O motor junta as compras do mês: <b>preço = tudo que foi pago ÷ quantidade</b>. O frete da compra, lançado como "é só o frete", soma no preço do mesmo material.</p><p>Se a nota é <b>com nota</b>, o motor desconta o crédito de imposto do material; sem nota, não desconta.</p>'},
+ cls_dividir:{t:'Dividir a nota',c:'<p>Quando uma nota tem coisas que vão para lugares diferentes. Ex.: nota da ferragem com R$ 800 de peças para a PWR (custo direto) e R$ 200 de material de limpeza (gasto geral).</p><p>A soma das partes tem que dar o total da nota.</p>'},
+ cls_lote:{t:'Classificar várias',c:'<p>Para muitas notas que vão para o mesmo lugar (ex.: todas as tarifas do banco → Administrativo › Tarifas bancárias). Cada uma mantém a sua data e o seu valor.</p><p>Matéria-prima e diesel precisam de quantidade: abra a nota sozinha para informar.</p>'},
+ cls_mem:{t:'Sugestão pelo fornecedor',c:'<p>O app lembra como você classificou a última nota de cada fornecedor (e de cada conta fixa). Na próxima nota dele, a classificação já vem preenchida — é só conferir.</p><p>"Classificar igual ao fornecedor" faz isso de uma vez nas notas em aberto (menos matéria-prima e diesel, que precisam da quantidade).</p><p>Salários, encargos e impostos das contas fixas já entram classificados.</p>'},
  cfg_pad:{t:'Padrões do orçamento',c:'<p>Valores que já vêm preenchidos em todo orçamento novo. Dá para mudar em cada orçamento.</p><p>As <b>observações padrão</b> saem no fim de todos os PDFs.</p>'}
 };
 function hq(k){ return '<span class="help" onclick="event.stopPropagation();event.preventDefault();abrirAjuda(\''+k+'\')">?</span>'; }
@@ -1335,11 +1352,11 @@ function confirmarReceber(){
   const upd={};
   if(F.fin){
     const total=F.total, n=F.n, venc=F.venc||data;
-    const ids=[]; const parc=Math.round(total/n*100)/100;
+    const ids=[]; const parc=Math.round(total/n*100)/100; const grupo=n>1?uid():'';
     for(let i=0;i<n;i++){ const id=uid()+i; ids.push(id);
       const v=i===n-1?Math.round((total-parc*(n-1))*100)/100:parc;
       salvar('fin', id, {id, tipo:'pagar', origem:window._rcOrig||'nota', descricao:'OC '+numOrc(o.numero)+' — '+(o.fornecedor.nome||'fornecedor')+(n>1?' ('+(i+1)+'/'+n+')':''), pessoa:o.fornecedor.nome||'', valor:v,
-        forma:F.forma, cheque:'', banco:'', nota:F.nota, obs:'', venc:addMeses(venc,i), pago:false, dataPago:'', criado:Date.now(), oc:o.id}); }
+        forma:F.forma, cheque:'', banco:'', nota:F.nota, obs:'', venc:addMeses(venc,i), pago:false, dataPago:'', criado:Date.now(), oc:o.id, grupo:grupo||undefined}); }
     upd.finIds=ids;
   }
   if(F.est){
@@ -1348,7 +1365,7 @@ function confirmarReceber(){
   }
   salvar('compras', o.id, Object.assign({}, S.compras[o.id], upd));
   fecharModal();
-  setTimeout(()=>alert('Ordem nº '+numOrc(o.numero)+' recebida.'+(upd.finIds?' '+upd.finIds.length+' conta(s) a pagar lançada(s) no Financeiro.':'')+(upd.movId?' Entrada no estoque feita.':'')),60);
+  setTimeout(()=>{ alert('Ordem nº '+numOrc(o.numero)+' recebida.'+(upd.finIds?' '+upd.finIds.length+' conta(s) a pagar lançada(s) no Financeiro. Agora diga o que é e para onde vai essa nota.':'')+(upd.movId?' Entrada no estoque feita.':'')); if(upd.finIds&&upd.finIds.length) abrirFin(upd.finIds[0]); },60);
 }
 
 // ---------- PDF ----------
@@ -1625,7 +1642,8 @@ function gerarFixas(ym){
   const ult=+fimMes(ym).slice(8), lote={};
   novos.forEach((f,i)=>{ const id=uid()+'f'+i; const dia=String(Math.min(+f.dia||1,ult)).padStart(2,'0');
     lote[id]={id, tipo:'pagar', origem:'fixa', categoria:f.categoria, descricao:f.nome+' — '+mesNome(ym).split(' ')[0], pessoa:'', valor:+f.valor||0, venc:ym+'-'+dia, forma:f.forma||'Boleto',
-      cheque:'', banco:'', nota:'', obs:'', pago:false, dataPago:'', criado:Date.now(), fixa:f.id, competencia:ym}; });
+      cheque:'', banco:'', nota:'', obs:'', pago:false, dataPago:'', criado:Date.now(), fixa:f.id, competencia:ym};
+    const c=clsAutoFixa(lote[id]); if(c){ c.tot=lote[id].valor; c.em=Date.now(); lote[id].cls=c; } });
   salvarLote('fin', lote);
   setTimeout(()=>alert(novos.length+' conta(s) lançada(s) em '+mesNome(ym)+'. Elas aparecem em Lançamentos e no relatório; ajuste o valor real de cada guia quando chegar.'),60);
 }
@@ -1680,7 +1698,7 @@ function confirmarBaixa(id){
   const l=S.fin[id], v=parseNum($('bx-val').value), data=$('bx-data').value||hoje(), forma=$('bx-forma').value;
   if(!(v>0)){ alert('Informe o valor.'); return; }
   if(forma==='Cheque' && l.tipo==='receber'){ fecharModal(); UI.sel=new Set([id]); abrirRecJunto(true, v); return; }
-  if(v>l.valor+0.004){ salvar('fin', id, Object.assign({}, l, {pago:true, dataPago:data, forma, valor:_r2(v), obs:((l.obs?l.obs+' · ':'')+'valor previsto era '+fmtR(l.valor))})); fecharModal(); return; }
+  if(v>l.valor+0.004){ salvar('fin', id, Object.assign({}, l, {pago:true, dataPago:data, forma, valor:_r2(v), obs:((l.obs?l.obs+' · ':'')+'valor previsto era '+fmtR(l.valor))})); if(l.cls) clsSincFrota(notaKey(l)); fecharModal(); return; }
   const {parte,resto}=dividirFin(l, v);
   salvar('fin', id, Object.assign(parte, {pago:true, dataPago:data, forma}));
   if(resto) salvar('fin', resto.id, resto);
@@ -1697,7 +1715,7 @@ function selBarra(){
   const tot=L.reduce((s,l)=>s+(+l.valor||0),0), rec=L.every(l=>l.tipo==='receber'), pag=L.every(l=>l.tipo==='pagar');
   return '<div class="selbar"><div><b>'+L.length+' selecionado(s)</b> · '+fmtR(tot)+'</div><div class="row">'+
     (L.length&&rec?'<button class="btn sm" onclick="abrirRecJunto(true)">Receber com cheques</button><button class="btn sm sec" onclick="abrirRecJunto(false)">Receber junto (PIX, dinheiro…)</button>':'')+
-    (L.length&&pag?'<button class="btn sm sec" onclick="abrirRecJunto(false)">Pagar junto</button>':'')+
+    (L.length&&pag?'<button class="btn sm sec" onclick="abrirRecJunto(false)">Pagar junto</button><button class="btn sm sec" onclick="abrirClsLote()">Classificar</button>':'')+
     (L.length&&!rec&&!pag?'<span class="mut">selecione só a receber ou só a pagar</span>':'')+
     '<button class="btn sm sec" onclick="selSair()">Sair</button>'+hq('fin_recjunto')+'</div></div>';
 }
@@ -1926,11 +1944,12 @@ function vHome(){
 
 // ---------- FINANCEIRO ----------
 function vFin(){
-  let h=tabs('fin',[['semana','Relatório'],['lanc','Lançamentos'],['cheques','Cheques'],['fixas','Contas fixas'],['imp','Importar arquivo']]);
+  let h=tabs('fin',[['semana','Relatório'],['lanc','Lançamentos'],['class','Classificação'+(finLista().some(clsPrecisa)?' •':'')],['cheques','Cheques'],['fixas','Contas fixas'],['imp','Importar arquivo']]);
   h+='<div class="acts" style="align-items:center"><button class="btn" onclick="abrirFin()">+ Lançamento</button>'+hq('fe_novo')+'</div>';
   if(sub.fin==='semana') h+=vFinSemana();
   else if(sub.fin==='fixas') h+=vFixas();
   else if(sub.fin==='cheques') h+=vCheques();
+  else if(sub.fin==='class') h+=vClass();
   else if(sub.fin==='lanc') h+=vFinLanc();
   else h+='<div class="card"><h3>Planilha de contas a pagar e a receber'+hq('fin_impplan')+'</h3><div class="mut" style="margin-bottom:10px">Abas: a pagar · a receber cartão · a receber boletos. Reimportar não duplica.</div><button class="btn" onclick="abrirImportFin()">⬆ Importar planilha</button></div>'+
     '<div class="card"><h3>Arquivo do programa de notas</h3><div class="mut">Aguardando um arquivo de exemplo do seu programa de notas. Assim que eu tiver o modelo, este botão passa a ler o arquivo da semana e lança sozinho as notas e boletos a pagar e a receber, e as saídas de estoque com nota.</div></div>';
@@ -1944,7 +1963,7 @@ function finItem(l, sel){
   const pode=sel&&!l.pago&&!l.substituido, marcado=pode&&UI.sel&&UI.sel.has(l.id);
   return '<div class="item'+(marcado?' selon':'')+'" onclick="'+(pode?'selToggle(\''+l.id+'\',event)':(ehCheque(l)?'abrirCheque':'abrirFin')+'(\''+l.id+'\')')+'">'+(pode?'<div class="chk">'+(marcado?'✓':'')+'</div>':'')+'<div class="grow"><div class="t">'+esc(l.descricao||'(sem descrição)')+(l.parcialDe||l.restanteId?' <span class="tag ab">parcial</span>':'')+'</div>'+
     '<div class="s">'+tag+' '+st+' '+(semNome?'<span class="tag venc">sem nome</span> ':'')+esc(l.pessoa||'')+(forma?' · '+esc(forma):'')+(l.nota&&!(l.boleto&&l.boleto.startsWith(l.nota))?' · NF '+esc(l.nota):'')+'</div>'+
-    '<div class="s">venc. '+fmtD(l.venc)+(l.pago&&l.dataPago?' · '+(l.tipo==='receber'?'recebido':'pago')+' '+fmtD(l.dataPago):'')+'</div></div>'+
+    '<div class="s">venc. '+fmtD(l.venc)+(l.pago&&l.dataPago?' · '+(l.tipo==='receber'?'recebido':'pago')+' '+fmtD(l.dataPago):'')+'</div>'+clsLinhaItem(l)+'</div>'+
     '<div class="v '+(l.tipo==='receber'?'pos':'neg')+'">'+(l.tipo==='receber'?'+':'−')+fmtR(l.valor)+
     (!l.pago&&!l.substituido&&!sel?'<div><button class="btn sm sec" style="margin-top:4px" onclick="event.stopPropagation();marcarPago(\''+l.id+'\')">'+(ehCheque(l)?'cheque…':'✓ '+(l.tipo==='receber'?'recebido':'pago'))+'</button></div>':'')+'</div></div>';
 }
@@ -1953,6 +1972,7 @@ function vFinLanc(){
   if(UI.finTipo!=='todos') L=L.filter(l=>l.tipo===UI.finTipo);
   if(UI.finSit==='abertos') L=L.filter(l=>!l.pago); else if(UI.finSit==='pagos') L=L.filter(l=>l.pago); else if(UI.finSit==='vencidos') L=L.filter(finVencido);
   else if(UI.finSit==='semnome') L=L.filter(l=>l.forma==='Cartão'&&l.tipo==='receber'&&!l.pessoa);
+  else if(UI.finSit==='acls') L=L.filter(clsPrecisa);
   else if(UI.finSit==='quitcheque') L=finTodos().filter(l=>l.substituido&&l.quitadoPor==='cheque');
   if(UI.finForma&&UI.finForma!=='todas') L=L.filter(l=>(l.forma||'')===UI.finForma);
   if(UI.finBanco&&UI.finBanco!=='todos') L=L.filter(l=>(l.banco||'')===UI.finBanco);
@@ -1963,7 +1983,7 @@ function vFinLanc(){
   let h='<div class="card"><div class="g2"><div><label class="f">Tipo</label><select onchange="setUI(\'finTipo\',this.value)">'+
     [['todos','Todos'],['receber','A receber'],['pagar','A pagar']].map(([k,t])=>'<option value="'+k+'"'+(UI.finTipo===k?' selected':'')+'>'+t+'</option>').join('')+'</select></div>'+
     '<div><label class="f">Situação</label><select onchange="setUI(\'finSit\',this.value)">'+
-    [['abertos','Em aberto'],['vencidos','Vencidos'],['pagos','Pagos / recebidos'],['semnome','Cartão sem nome'],['quitcheque','Quitados com cheque'],['todos','Todos']].map(([k,t])=>'<option value="'+k+'"'+(UI.finSit===k?' selected':'')+'>'+t+'</option>').join('')+'</select></div></div>'+
+    [['abertos','Em aberto'],['vencidos','Vencidos'],['pagos','Pagos / recebidos'],['semnome','Cartão sem nome'],['acls','A classificar'],['quitcheque','Quitados com cheque'],['todos','Todos']].map(([k,t])=>'<option value="'+k+'"'+(UI.finSit===k?' selected':'')+'>'+t+'</option>').join('')+'</select></div></div>'+
     '<div class="g2"><div><label class="f">Forma</label><select onchange="setUI(\'finForma\',this.value)">'+['todas','Boleto','Cartão','Dinheiro','Cheque','PIX','Transferência'].map(f=>'<option value="'+f+'"'+((UI.finForma||'todas')===f?' selected':'')+'>'+(f==='todas'?'Todas':f)+'</option>').join('')+'</select></div>'+
     '<div><label class="f">Banco (boletos)</label><select onchange="setUI(\'finBanco\',this.value)">'+['todos'].concat(Array.from(new Set(finLista().map(l=>l.banco).filter(Boolean))).sort()).map(f=>'<option value="'+esc(f)+'"'+((UI.finBanco||'todos')===f?' selected':'')+'>'+(f==='todos'?'Todos':esc(f))+'</option>').join('')+'</select></div></div>'+
     '<label class="f">Buscar (descrição, cliente/fornecedor, nº nota, boleto ou cheque)</label><input value="'+esc(UI.finBusca)+'" onchange="setUI(\'finBusca\',this.value)" placeholder="buscar…"></div>';
@@ -2137,29 +2157,45 @@ let FE=null;
 function abrirFin(id){
   const l=id?Object.assign({},S.fin[id]):{id:null, tipo:'receber', origem:'manual', forma:'Dinheiro', venc:hoje(), pago:false};
   FE=l;
+  feCE(l);
   const formas=['Boleto','Dinheiro','Cheque','PIX','Transferência','Cartão'];
   abrirModal('<h2>'+(id?'Editar lançamento':'Novo lançamento')+'<button class="ico x" onclick="fecharModal()">✕</button></h2>'+
     '<label class="f">Tipo'+hq('fe_tipo')+'</label><div class="seg" id="fe-tipo">'+['receber','pagar'].map(t=>'<button class="'+(l.tipo===t?'on':'')+'" onclick="FE.tipo=\''+t+'\';segOn(\'fe-tipo\',this);feVis()">'+(t==='receber'?'A receber':'A pagar')+'</button>').join('')+'</div>'+
     '<label class="f">Com ou sem nota'+hq('fe_origem')+'</label><div class="seg" id="fe-orig">'+[['manual','Sem nota'],['nota','Com nota']].map(([k,t])=>'<button class="'+(l.origem===k?'on':'')+'" onclick="FE.origem=\''+k+'\';segOn(\'fe-orig\',this);if(FE.origem===\'nota\'&&$(\'fe-forma\').value===\'Dinheiro\')$(\'fe-forma\').value=\'Boleto\';feVis()">'+t+'</button>').join('')+'</div>'+
     '<div id="fe-catbox"><label class="f">Categoria'+hq('fin_cat')+'</label><select id="fe-cat">'+CATS_PAGAR.map(c=>'<option'+(catDe(l)===c?' selected':'')+'>'+c+'</option>').join('')+'</select></div>'+
     '<label class="f">Descrição</label><input id="fe-desc" value="'+esc(l.descricao||'')+'" placeholder="ex.: venda de blocos, conta de luz, compra de aço…">'+
-    '<label class="f">Cliente / fornecedor</label><input id="fe-pess" list="dl-pess" value="'+esc(l.pessoa||'')+'">'+
-    '<div class="g2"><div><label class="f">Valor (R$)'+(id?'':' — por parcela')+hq('fe_valor')+'</label><input id="fe-val" inputmode="decimal" value="'+(l.valor?fmtV(l.valor):'')+'"></div>'+
+    '<label class="f">Cliente / fornecedor</label><input id="fe-pess" list="dl-pess" value="'+esc(l.pessoa||'')+'" onchange="feMem()">'+
+    '<div class="g2"><div><label class="f">Valor (R$)'+(id?'':' — por parcela')+hq('fe_valor')+'</label><input id="fe-val" inputmode="decimal" value="'+(l.valor?fmtV(l.valor):'')+'" oninput="clsTxt()"></div>'+
     '<div><label class="f">Vencimento'+hq('fe_venc')+'</label><input id="fe-venc" type="date" value="'+(l.venc||hoje())+'"></div></div>'+
     '<div class="g2"><div><label class="f">Forma'+hq('fe_forma')+'</label><select id="fe-forma" onchange="feVis()">'+formas.map(f=>'<option'+(l.forma===f?' selected':'')+'>'+f+'</option>').join('')+'</select></div>'+
-    (id?'<div></div>':'<div><label class="f">Parcelas (mensais)'+hq('fe_valor')+'</label><input id="fe-parc" inputmode="numeric" value="1"></div>')+'</div>'+
+    (id?'<div></div>':'<div><label class="f">Parcelas (mensais)'+hq('fe_valor')+'</label><input id="fe-parc" inputmode="numeric" value="1" oninput="clsTxt()"></div>')+'</div>'+
     '<div class="g2" id="fe-cheq"><div><label class="f">Nº do cheque'+hq('fe_cheque')+'</label><input id="fe-cheque" value="'+esc(l.cheque||'')+'"></div><div><label class="f">Banco / emitente</label><input id="fe-banco" value="'+esc(l.banco||'')+'"></div></div>'+
     '<div class="g2" id="fe-bol"><div><label class="f">Nº do boleto</label><input id="fe-boleto" value="'+esc(l.boleto||'')+'"></div><div><label class="f">Banco</label><input id="fe-bbanco" list="dl-bancos" value="'+esc(l.forma==='Boleto'?(l.banco||''):'')+'"><datalist id="dl-bancos">'+Array.from(new Set(finLista().map(x=>x.banco).filter(Boolean).concat(['Sicredi','Caixa']))).map(b=>'<option value="'+esc(b)+'">').join('')+'</datalist></div></div>'+
     (l.grupo?'<div class="infobox" style="margin-top:10px">Parcela de uma venda no cartão com '+finLista().filter(x=>x.grupo===l.grupo).length+' parcelas. Ao mudar o nome, o app oferece aplicar a todas.</div>':'')+
     '<div id="fe-nf"><label class="f">Nº da nota'+hq('fe_nota')+'</label><input id="fe-nota" value="'+esc(l.nota||'')+'"></div>'+
     '<label class="f">Observação</label><input id="fe-obs" value="'+esc(l.obs||'')+'">'+
+    '<div id="fe-clswrap">'+clsHTML()+'</div>'+
     '<label class="f"><input type="checkbox" id="fe-pago" style="width:auto" '+(l.pago?'checked':'')+' onchange="$(\'fe-dp\').style.display=this.checked?\'\':\'none\'"> Já foi pago / recebido'+hq('fe_pago')+'</label>'+
     '<div id="fe-dp" style="'+(l.pago?'':'display:none')+'"><label class="f">Data do pagamento</label><input id="fe-dpag" type="date" value="'+(l.dataPago||hoje())+'"></div>'+
-    '<div class="mfoot"><button class="btn" onclick="salvarFin()">Salvar</button><button class="btn sec" onclick="fecharModal()">Cancelar</button>'+(id?'<button class="btn bad" style="margin-left:auto" onclick="if(confirm(\'Excluir este lançamento?\')){excluir(\'fin\',FE.id);fecharModal()}">Excluir</button>':'')+'</div>');
+    '<div class="mfoot"><button class="btn" onclick="salvarFin()">Salvar</button><button class="btn sec" onclick="fecharModal()">Cancelar</button>'+(id?'<button class="btn bad" style="margin-left:auto" onclick="if(confirm(\'Excluir este lançamento?\')){excluirFin(FE.id);fecharModal()}">Excluir</button>':'')+'</div>');
   feVis();
 }
+// editor de classificação dentro do lançamento (só a pagar)
+function feCE(l){
+  const recs=l.id&&l.tipo==='pagar'?notaRecs(notaKey(S.fin[l.id]||l)):[];
+  CLE=clsNovoCE(recs.length?recs:(l.id?[l]:[]), l.id?null:0);
+  if(l.id){ const tot0=_r2((recs.length?recs:[l]).reduce((s,x)=>s+(+x.valor||0),0)), v0=+l.valor||0;
+    CLE.totalFn=()=>{ const v=parseNum(($('fe-val')||{}).value); return v>0?_r2(tot0-v0+v):tot0; }; }
+  else CLE.totalFn=()=>{ CLE.n=Math.max(1,parseInt(($('fe-parc')||{}).value)||1); return _r2(parseNum(($('fe-val')||{}).value)*CLE.n); };
+  if(!CLE.partes.length && l.tipo==='pagar') clsAplicaMem(CLE, clsMem(l));
+}
+function feMem(){
+  if(!CLE || FE.tipo!=='pagar') return; clsLer();
+  if(CLE.partes.some(p=>p.d)) return;
+  if(clsAplicaMem(CLE, clsMem({pessoa:$('fe-pess').value}))){ if($('cls-det')) $('cls-det').value=CLE.det||''; const hd=document.querySelector('#fe-clswrap .clshd'); if(hd&&!document.querySelector('#fe-clswrap .clsmem')) hd.insertAdjacentHTML('afterend','<div class="mut clsmem" style="margin:4px 0">Preenchido com a última classificação deste fornecedor — confira.</div>'); clsRender(); }
+}
 function segOn(id,btn){ document.querySelectorAll('#'+id+' button').forEach(b=>b.classList.toggle('on',b===btn)); }
-function feVis(){ $('fe-catbox').style.display=FE.tipo==='pagar'?'':'none'; $('fe-cheq').style.display=$('fe-forma').value==='Cheque'?'':'none'; $('fe-bol').style.display=$('fe-forma').value==='Boleto'?'':'none'; $('fe-nf').style.display=FE.origem==='nota'?'':'none'; }
+function feVis(){ $('fe-catbox').style.display=FE.tipo==='pagar'?'':'none'; if($('fe-clswrap')){ $('fe-clswrap').style.display=FE.tipo==='pagar'?'':'none'; if(FE.tipo==='pagar'&&!$('cls-partes').innerHTML) clsRender(); } $('fe-cheq').style.display=$('fe-forma').value==='Cheque'?'':'none'; $('fe-bol').style.display=$('fe-forma').value==='Boleto'?'':'none'; $('fe-nf').style.display=FE.origem==='nota'?'':'none'; }
 function salvarFin(){
   const l=FE, val=parseNum($('fe-val').value);
   if(!(val>0)){ alert('Informe o valor.'); return; }
@@ -2169,9 +2205,15 @@ function salvarFin(){
     boleto:$('fe-forma').value==='Boleto'?$('fe-boleto').value.trim():'',
     nota:l.origem==='nota'?$('fe-nota').value.trim():'', obs:$('fe-obs').value.trim(), pago:$('fe-pago').checked, dataPago:$('fe-pago').checked?($('fe-dpag').value||hoje()):''};
   if(base.forma==='Cheque' && base.tipo==='receber' && !(l.id&&S.fin[l.id]&&S.fin[l.id].chequeSt)) base.chequeSt=base.pago?'compensado':'carteira';
+  let RC={cls:null};
+  if(base.tipo==='pagar'){ RC=clsMontar(); if(RC.erro){ alert(RC.erro); return; } }
   if(l.id){
     const antes=S.fin[l.id]||{};
-    salvar('fin', l.id, Object.assign({}, antes, base, {id:l.id, venc}));
+    const oldKey=antes.tipo==='pagar'?notaKey(antes):'';
+    const novo=Object.assign({}, antes, base, {id:l.id, venc}); if(base.tipo!=='pagar') delete novo.cls;
+    salvar('fin', l.id, novo);
+    if(base.tipo==='pagar'){ const nk=notaKey(novo); if(RC.cls||antes.cls) clsGravarNota(nk, RC.cls); if(oldKey&&oldKey!==nk) clsSincFrota(oldKey); }
+    else if(oldKey) clsSincFrota(oldKey);
     // venda no cartão em parcelas: o nome vale para todas
     if(antes.grupo && base.pessoa && base.pessoa!==(antes.pessoa||'')){
       const outras=finLista().filter(x=>x.grupo===antes.grupo && x.id!==l.id && x.pessoa!==base.pessoa);
@@ -2181,12 +2223,14 @@ function salvarFin(){
   }
   else{
     const n=Math.max(1, parseInt(($('fe-parc')||{}).value)||1);
+    const grupo=n>1?uid():''; let id1='';
     for(let i=0;i<n;i++){
-      const id=uid()+i;
+      const id=uid()+i; if(!i) id1=id;
       const d=Object.assign({}, base, {id, venc:addMeses(venc,i), criado:Date.now()});
-      if(n>1){ d.descricao=(base.descricao||'')+' ('+(i+1)+'/'+n+')'; if(i>0){ d.pago=false; d.dataPago=''; } }
+      if(n>1){ d.descricao=(base.descricao||'')+' ('+(i+1)+'/'+n+')'; d.grupo=grupo; if(i>0){ d.pago=false; d.dataPago=''; } }
       salvar('fin', id, d);
     }
+    if(base.tipo==='pagar' && RC.cls) clsGravarNota(notaKey(S.fin[id1]), RC.cls);
   }
   fecharModal();
 }
@@ -2564,6 +2608,442 @@ function pdfSemanaEst(){
   const comS=Object.keys(sal).filter(p=>sal[p]).sort();
   h+='<div class="sec">Saldo de todos os produtos</div><table class="rl"><thead><tr><th>Produto</th><th class="r">Saldo</th></tr></thead><tbody>'+comS.map(p=>'<tr><td>'+esc(p)+'</td><td class="r '+(sal[p]<0?'neg':'')+'">'+fmtN(sal[p])+'</td></tr>').join('')+'</tbody></table>';
   abrirImpressao('Estoque semana '+fmtD(ini), h+rodape());
+}
+
+// =====================================================================
+// CLASSIFICAÇÃO DAS CONTAS A PAGAR → motor de custos e FROTA
+// Cada nota a pagar diz O QUE É e PARA ONDE VAI. A partir de 01/2027 (CORTE_MOTOR):
+//  • o motor de custos lê daqui: admin, custo direto por setor, gastos gerais,
+//    energia e compras de matéria-prima (preço);
+//  • o FROTA recebe daqui as compras de diesel e as ordens de serviço/manutenção
+//    (gravadas nas coleções "diesel" e "os" do FROTA, marcadas origem:'gestao');
+//  • M.O., impostos, investimento, revenda e "não é custo" ficam só registrados
+//    (o motor já calcula M.O. e impostos pelo cadastro dele — não duplica).
+// Uma nota com várias parcelas tem UMA classificação (vale para todas as parcelas).
+// =====================================================================
+const CORTE_MOTOR='2027-01';
+const CLS_ADMIN_PADRAO=[
+  {cat:'Serviços de terceiros', itens:['Contador / contabilidade','Advogado / jurídico','Consultoria seg. do trabalho','Consultoria ambiental','Despachante / assessoria']},
+  {cat:'Estrutura e escritório', itens:['Aluguel do escritório','Energia/água (parte administrativa)','Telefone / celular','Internet','Material de escritório','Correios / motoboy','Limpeza / copa']},
+  {cat:'Tecnologia e sistemas', itens:['Software ERP / gestão','Emissor de nota fiscal','Antivírus / licenças','Manutenção de TI']},
+  {cat:'Despesas bancárias', itens:['Tarifas bancárias','Taxa de cartão / maquininha','IOF / juros']},
+  {cat:'Tributos e taxas', itens:['Alvará / bombeiros','Sindicato patronal','Anuidades (CREA, associações)']},
+  {cat:'Marketing e comercial', itens:['Publicidade / propaganda','Site / redes sociais','Brindes / catálogos','Comissões de vendedores']},
+  {cat:'Outros', itens:['Seguros administrativos','Viagens / representação','Treinamentos / cursos','Despesas diversas']}
+];
+const CLS_GG_PADRAO=[
+  {cat:'Utilidades', itens:['Água (cura/limpeza)','Gás','Ar comprimido','Energia áreas comuns']},
+  {cat:'Movimentação interna', itens:['Combustível empilhadeira','Manutenção empilhadeira','Pneus empilhadeira','Lubrificantes/óleos']},
+  {cat:'Instalações fabris', itens:['Manutenção predial (galpão)','Aluguel do galpão','Manutenção do pátio','Iluminação da fábrica']},
+  {cat:'Consumíveis gerais', itens:['Material de limpeza fabril','Ferramentas compartilhadas','Descarte de resíduos','EPI de visitantes']},
+  {cat:'Segurança e apoio', itens:['Seguro das instalações','Extintores/prevenção','Vigilância da fábrica']}
+];
+const CLS_SETORES_PADRAO=['Blocos maquina PWR','Blocos maquina Gervasi','Tubos maquina LKR','Tubos vibrados','Tubos Maquina Tuber','Fossas','Caixas','Tampas/Leitos','Central dosadora 01','Central dosadora 02 (nova)'];
+const CLS_MAT_KEYS=['areiaInd','granilha','pedrisco','brita','areiaNat','cimento','aditivo','aditivo2','fibraAco'];
+const CLS_MAT_PADRAO=[["areiaInd", "Areia Industrial", "M3"], ["granilha", "Granilha", "M3"], ["pedrisco", "Pedrisco", "M3"], ["brita", "Brita 1", "M3"], ["areiaNat", "Areia Natural", "M3"], ["cimento", "Cimento", "Ton"], ["aditivo", "Aditivo", "Tamb"], ["aditivo2", "Aditivo 2 (lajes)", "Tamb"], ["fibraAco", "Fibra de aço", "Kg"], ["aco_0", "L-246", "Painel"], ["aco_1", "MF-113", "Rolo"], ["aco_2", "MF-196", "Rolo"], ["aco_3", "MF-283", "Rolo"], ["aco_4", "PB-138", "Rolo"], ["aco_5", "PB-196", "Rolo"], ["aco_6", "PB-283", "Rolo"], ["aco_7", "Q-138", "Painel"], ["aco_8", "Q-238", "Painel"], ["emb_0", "Filme Strech", "KG"], ["emb_1", "Fita PET", "ROL"], ["emb_2", "Selo", "CX"], ["emb_3", "Palete", "PC"]];
+const CLS_DEST={
+  mp:{n:'Matéria-prima, aço ou embalagem', ico:'🧱', g:'motor'},
+  maquina:{n:'Custo direto de uma máquina / setor', ico:'⚙️', g:'motor'},
+  geral:{n:'Gasto geral da fábrica (rateado)', ico:'🏭', g:'motor'},
+  energia:{n:'Energia elétrica da fábrica', ico:'⚡', g:'motor'},
+  admin:{n:'Despesa administrativa', ico:'🏢', g:'motor'},
+  diesel:{n:'Compra de diesel (tanque)', ico:'⛽', g:'frota'},
+  frota:{n:'Manutenção de caminhão / máquina da frota', ico:'🚚', g:'frota'},
+  mo:{n:'Mão de obra (salário, encargo, benefício, EPI)', ico:'👷', g:'info'},
+  imposto:{n:'Imposto / guia', ico:'🧾', g:'info'},
+  imob:{n:'Investimento / obra / máquina nova', ico:'🏗️', g:'info'},
+  revenda:{n:'Mercadoria para revenda', ico:'📦', g:'info'},
+  ignorar:{n:'Não é custo (transferência, empréstimo…)', ico:'⛔', g:'info'}
+};
+const CLS_ORDEM=['mp','maquina','geral','energia','admin','diesel','frota','mo','imposto','imob','revenda','ignorar'];
+const CLS_MO_SUB=['Salários','Encargos (INSS / FGTS)','Férias / 13º / rescisão','Benefícios (VA, VT, plano)','EPI e uniformes','Pró-labore','Outros de pessoal'];
+const CLS_IMP_SUB=['ICMS','PIS / COFINS','IRPJ / CSLL','Simples / DAS','ISS','IPVA / licenciamento','Outros impostos'];
+const CLS_FROTA_SUB=['Mecânica / mão de obra','Peças','Pneus','Óleo / lubrificantes','Elétrica','Funilaria','Outros'];
+const CLS_IGN_SUB=['Transferência entre contas','Empréstimo / financiamento (parcela do principal)','Retirada de sócio','Lançamento duplicado','Devolução / estorno','Outro'];
+
+// ----- listas que vêm dos outros apps (com padrão quando ainda não carregou) -----
+function clsSetores(){ const s=arr(EXT.maqSetores).filter(x=>typeof x==='string'&&x); return s.length?s:CLS_SETORES_PADRAO; }
+function clsAdminItens(){
+  const map={}, ordem=[];
+  CLS_ADMIN_PADRAO.forEach(c=>{ map[c.cat]=c.itens.slice(); ordem.push(c.cat); });
+  arr(EXT.adminExtra).forEach(e=>{ if(!e||!e.nome) return; const c=e.cat||'Outros'; if(!map[c]){ map[c]=[]; ordem.push(c); } if(!map[c].includes(e.nome)) map[c].push(e.nome); });
+  const ex=new Set(arr(EXT.adminExcl));
+  return ordem.map(c=>({cat:c, itens:map[c].filter(n=>!ex.has(n))})).filter(c=>c.itens.length);
+}
+function clsGGItens(){
+  const map={}, ordem=[];
+  const add=(c,n)=>{ c=c||'Outros'; if(!map[c]){ map[c]=[]; ordem.push(c); } if(n&&!map[c].includes(n)) map[c].push(n); };
+  CLS_GG_PADRAO.forEach(c=>c.itens.forEach(n=>add(c.cat,n)));
+  Object.values(EXT.maqGG||{}).forEach(g=>{ if(g&&g.nome) add(g.cat,g.nome); });
+  arr(EXT.maqGGCustom).forEach(g=>{ if(g&&g.nome) add('Personalizados (motor)',g.nome); });
+  add('Outros','Outros gastos gerais');
+  return ordem.map(c=>({cat:c, itens:map[c]}));
+}
+function clsMateriais(){
+  const ag=EXT.mpAgregados, out=[];
+  CLS_MAT_KEYS.forEach(k=>{ const m=ag&&ag[k]; const p=CLS_MAT_PADRAO.find(x=>x[0]===k); if(m&&m.nome) out.push([k,m.nome,m.unidCompra||'']); else if(p) out.push(p); });
+  const lista=(v,pref)=>{ const ks=v&&typeof v==='object'?Object.keys(v).filter(k=>v[k]&&v[k].nome):[];
+    if(ks.length) ks.forEach(k=>out.push([pref+k, v[k].nome, v[k].unidCompra||''])); else CLS_MAT_PADRAO.filter(x=>x[0].startsWith(pref)).forEach(x=>out.push(x)); };
+  lista(EXT.mpAco,'aco_'); lista(EXT.mpEmb,'emb_');
+  return out;
+}
+function clsMatInfo(k){ return clsMateriais().find(x=>x[0]===k)||[k,k,'']; }
+function clsEquips(){ return Object.values(EXT.frota||{}).filter(f=>f&&f.id).sort((a,b)=>String(a.id).localeCompare(String(b.id),'pt-BR',{numeric:true})); }
+function clsEquipNome(id){ const f=(EXT.frota||{})[id]; return f?(f.id+(f.modelo?' — '+f.modelo:'')):(id||''); }
+
+// ----- nota (agrupa as parcelas) e competência -----
+function notaKey(l){
+  if(!l) return '';
+  if(l.grupo) return 'g:'+l.grupo;
+  if(l.nota && l.pessoa) return 'nf:'+_normH(l.pessoa)+':'+String(l.nota).trim();
+  return 'id:'+(l.parcialDe||l.id);
+}
+function notaRecs(key){ return finLista().filter(x=>x.tipo==='pagar' && notaKey(x)===key); }
+function clsCompDefault(recs){
+  const r=recs[0]||{};
+  if(r.competencia) return r.competencia+'-01';
+  const vs=recs.map(x=>x.venc).filter(Boolean).sort(); return vs[0]||hoje();
+}
+function clsComp(l){ return (l.cls&&l.cls.comp) || (l.competencia?l.competencia+'-01':'') || l.venc || ''; }
+function clsPrecisa(l){ return l && l.tipo==='pagar' && !l.substituido && !(l.cls&&arr(l.cls.partes).length) && clsComp(l).slice(0,7)>=CORTE_MOTOR; }
+function clsPartes(l){ return arr(l&&l.cls&&l.cls.partes).filter(p=>p&&p.d); }
+
+// ----- texto "para onde vai" -----
+function clsDestTxt(p, ctx){
+  ctx=ctx||{}; const mes=ctx.comp?mesNome(ctx.comp.slice(0,7)):'mês da nota';
+  const antes=ctx.comp && ctx.comp.slice(0,7)<CORTE_MOTOR;
+  const avisoAntes=antes?' <i>(nota antes de 01/2027: fica só registrada aqui; o motor e o FROTA ainda usam o que foi lançado neles)</i>':'';
+  const q=+p.qtd||0, L=+p.litros||0, v=+ctx.valor||0;
+  switch(p.d){
+    case 'mp': { const m=clsMatInfo(p.mat);
+      if(p.frete) return 'Motor de custos › Matéria-prima › <b>'+esc(m[1])+'</b>: frete/pedágio desta compra — soma no preço de '+esc(m[1])+' de '+mes+' (preço do mês = tudo que foi pago ÷ quantidade comprada).'+avisoAntes;
+      return 'Motor de custos › Matéria-prima › <b>'+esc(m[1])+'</b>: compra de '+(q?fmtN(q)+' '+esc(m[2]):'<span style="color:var(--warn)">[falta a quantidade]</span>')+(q&&v?' a '+fmtR(v/q)+'/'+esc(m[2]):'')+'. Vira o preço de compra do material em '+mes+' (média ponderada das compras do mês, com crédito de imposto se tiver nota).'+avisoAntes; }
+    case 'maquina': return 'Motor de custos › Custo de máquina › Custos diretos › <b>'+esc(p.setor||'?')+'</b>. Soma no custo do setor em '+mes+' (média dos últimos 6 meses) e vai para o custo das peças feitas nele.'+avisoAntes;
+    case 'geral': return 'Motor de custos › Custo de máquina › Gastos gerais › '+esc(p.cat||'')+' › <b>'+esc(p.item||'?')+'</b>. Valor de '+mes+'; o motor rateia entre os setores pelo critério do item (produção, horas ou pessoas).'+avisoAntes;
+    case 'energia': return 'Motor de custos › Custo de máquina › <b>Energia</b>: conta de luz de '+mes+'. O motor usa a média dos meses e rateia por kWh de cada máquina.'+avisoAntes;
+    case 'admin': return 'Motor de custos › Administrativo › Despesas de '+mes+' › '+esc(p.cat||'')+' › <b>'+esc(p.item||'?')+'</b>. Entra no % administrativo (despesas ÷ faturamento, média de 6 meses) que vai no preço.'+avisoAntes;
+    case 'diesel': return 'FROTA › Compras de diesel: '+(L?fmtN(L)+' L':'<span style="color:var(--warn)">[faltam os litros]</span>')+(L&&v?' a '+fmtR(v/L)+'/L':'')+'. O FROTA usa esse preço nos abastecimentos, e o motor pega de lá o custo de cada caminhão/empilhadeira.'+avisoAntes;
+    case 'frota': return 'FROTA › Ordens de serviço › <b>'+esc(clsEquipNome(p.equip)||'[escolha o equipamento]')+'</b>'+(p.sub?' ('+esc(p.sub)+')':'')+'. Fica no histórico do equipamento no FROTA, e o motor pega de lá (frete e movimentação).'+avisoAntes;
+    case 'mo': return '<b>Só registro</b> ('+esc(p.sub||'pessoal')+'). Não vai para o custo por aqui: o motor já calcula a mão de obra pelo cadastro de pessoas (salário + encargos) e o EPI pelo consumo — se entrasse daqui, contaria duas vezes.';
+    case 'imposto': return '<b>Só registro</b> ('+esc(p.sub||'imposto')+'). Os impostos sobre a venda já estão no Preço Final do motor — não entram de novo no custo.';
+    case 'imob': return '<b>Só registro</b> (investimento'+(p.obs?': '+esc(p.obs):'')+'). Não é custo do mês; no motor ele entra como <b>depreciação</b> da máquina/obra, que você cadastra uma vez lá.';
+    case 'revenda': return '<b>Só registro</b>: mercadoria comprada para revender. Não entra no custo de produção.';
+    case 'ignorar': return '<b>Não é custo</b> ('+esc(p.sub||'outro')+'). Não vai para lugar nenhum.';
+  }
+  return '<span style="color:var(--warn)">Escolha para onde vai.</span>';
+}
+function clsCurto(p){
+  const D=CLS_DEST[p.d]; if(!D) return '';
+  let t=D.ico+' ';
+  if(p.d==='mp'){ const m=clsMatInfo(p.mat); t+=m[1]+(p.frete?' (frete)':(p.qtd?' '+fmtN(+p.qtd)+' '+m[2]:'')); }
+  else if(p.d==='maquina') t+=p.setor||'máquina';
+  else if(p.d==='geral') t+='Gerais · '+(p.item||'');
+  else if(p.d==='admin') t+='Admin · '+(p.item||'');
+  else if(p.d==='energia') t+='Energia';
+  else if(p.d==='diesel') t+='Diesel'+(p.litros?' '+fmtN(+p.litros)+' L':'');
+  else if(p.d==='frota') t+=(p.equip||'frota')+(p.sub?' · '+p.sub:'');
+  else if(p.d==='mo') t+='M.O. · '+(p.sub||'');
+  else if(p.d==='imposto') t+='Imposto · '+(p.sub||'');
+  else if(p.d==='imob') t+='Investimento';
+  else if(p.d==='revenda') t+='Revenda';
+  else if(p.d==='ignorar') t+='Não é custo';
+  return t;
+}
+function clsLinhaItem(l){
+  if(l.tipo!=='pagar') return '';
+  const ps=clsPartes(l);
+  if(!ps.length) return clsPrecisa(l)?'<div class="s"><span class="tag venc">a classificar</span></div>':'';
+  return '<div class="s cls-s">→ '+ps.map(p=>esc(clsCurto(p))).join(' + ')+'</div>';
+}
+
+// ----- editor (usado no lançamento e na classificação em lote) -----
+// CLE = {total, comp, det, partes:[{d, v, ...campos}], lote:bool, n:parcelas}
+let CLE=null;
+function clsNovoCE(recs, totalNovo){
+  const r=recs[0]||{};
+  const total=totalNovo!=null?totalNovo:_r2(recs.reduce((s,x)=>s+(+x.valor||0),0));
+  const c=r.cls||null;
+  const ce={total, comp:c&&c.comp||clsCompDefault(recs), det:c&&c.det||'', partes:[], n:recs.length||1, mem:false};
+  if(c && arr(c.partes).length) ce.partes=arr(c.partes).map(p=>Object.assign({}, p, {v:_r2((+p.f||0)*total)}));
+  return ce;
+}
+function clsMemKey(l){ if(l.fixa) return 'fixa:'+l.fixa; const k=_normH(l.pessoa||''); return k?'p:'+k:''; }
+function clsMem(l){ const k=clsMemKey(l); return k?(S.classmem||{})[k]:null; }
+function clsAplicaMem(ce, mem){
+  if(!mem) return false;
+  ce.partes=arr(mem.partes).map(p=>{ const o=Object.assign({}, p); o.auto=true; o.v=_r2((+p.f||0)*ce.total); if(o.d==='mp'&&!o.frete) o.qtd=''; if(o.d==='diesel') o.litros=''; return o; });
+  if(!ce.det && mem.det) ce.det=mem.det;
+  ce.mem=true; return true;
+}
+function clsOpts(lista, sel, vazio){ return (vazio?'<option value="">'+vazio+'</option>':'')+lista.map(o=>{ const [v,t]=Array.isArray(o)?o:[o,o]; return '<option value="'+esc(v)+'"'+(String(sel)===String(v)?' selected':'')+'>'+esc(t)+'</option>'; }).join(''); }
+function clsOptGrp(grupos, sel){ return '<option value="">— escolha —</option>'+grupos.map(g=>'<optgroup label="'+esc(g.cat)+'">'+g.itens.map(n=>{ const v=g.cat+'||'+n; return '<option value="'+esc(v)+'"'+(sel===v?' selected':'')+'>'+esc(n)+'</option>'; }).join('')+'</optgroup>').join(''); }
+function clsHTML(){
+  // caixa completa: data da nota, o que é, destinos
+  return '<div class="clsbox"><div class="clshd">Classificação — o que é e para onde vai'+hq('cls')+'</div>'+
+    (CLE.mem?'<div class="mut" style="margin:4px 0">Preenchido com a última classificação deste fornecedor — confira.</div>':'')+
+    '<div class="g2"><div><label class="f">Data da nota (competência)'+hq('cls_comp')+'</label><input type="date" id="cls-comp" value="'+esc(CLE.comp||'')+'" onchange="clsLer();clsRender()"></div><div></div></div>'+
+    '<label class="f">O que é (descrição completa)'+hq('cls_det')+'</label><textarea id="cls-det" rows="2" placeholder="ex.: 30 t de cimento CP-V a granel para a central 01; conserto do cilindro da PWR; troca de 2 pneus do caminhão IVECO…">'+esc(CLE.det||'')+'</textarea>'+
+    '<div id="cls-partes"></div></div>';
+}
+function clsRender(){
+  const box=$('cls-partes'); if(!box||!CLE) return;
+  if(!CLE.partes.length) CLE.partes=[{d:''}];
+  const multi=CLE.partes.length>1;
+  let h='';
+  CLE.partes.forEach((p,i)=>{
+    const id='cls-'+i+'-';
+    h+='<div class="clsp">'+(multi?'<div class="clsp-h">Parte '+(i+1)+'<button class="btn sm sec" style="margin-left:auto" onclick="clsLer();CLE.partes.splice('+i+',1);clsRender()">remover</button></div>':'');
+    h+='<label class="f">Para onde vai'+hq('cls_dest')+'</label><select id="'+id+'d" onchange="clsLer();clsRender()">'+
+      '<option value="">— escolha —</option>'+
+      [['motor','Motor de custos'],['frota','FROTA'],['info','Só registro (não entra no custo)']].map(([g,t])=>'<optgroup label="'+t+'">'+CLS_ORDEM.filter(k=>CLS_DEST[k].g===g).filter(k=>!(CLE.lote&&(k==='diesel'))).map(k=>'<option value="'+k+'"'+(p.d===k?' selected':'')+'>'+CLS_DEST[k].ico+' '+CLS_DEST[k].n+'</option>').join('')+'</optgroup>').join('')+'</select>';
+    if(p.d==='admin') h+='<label class="f">Item do administrativo</label><select id="'+id+'it">'+clsOptGrp(clsAdminItens(), p.cat&&p.item?p.cat+'||'+p.item:'')+'</select>';
+    else if(p.d==='geral') h+='<label class="f">Item de gastos gerais'+hq('cls_geral')+'</label><select id="'+id+'it">'+clsOptGrp(clsGGItens(), p.cat&&p.item?p.cat+'||'+p.item:'')+'</select>';
+    else if(p.d==='maquina') h+='<label class="f">Máquina / setor</label><select id="'+id+'setor">'+clsOpts(clsSetores(), p.setor||'', '— escolha —')+'</select>';
+    else if(p.d==='mp'){ const mats=clsMateriais(); const m=clsMatInfo(p.mat);
+      h+='<label class="f">Material'+hq('cls_mp')+'</label><select id="'+id+'mat" onchange="clsLer();clsRender()">'+'<option value="">— escolha —</option>'+
+        [['Agregados e insumos',''],['Aço','aco_'],['Embalagem','emb_']].map(([t,pre])=>'<optgroup label="'+t+'">'+mats.filter(x=>pre?x[0].startsWith(pre):!/^(aco_|emb_)/.test(x[0])).map(x=>'<option value="'+x[0]+'"'+(p.mat===x[0]?' selected':'')+'>'+esc(x[1])+' ('+esc(x[2])+')</option>').join('')+'</optgroup>').join('')+'</select>'+
+        '<label class="f"><input type="checkbox" id="'+id+'frete" style="width:auto" '+(p.frete?'checked':'')+' onchange="clsLer();clsRender()"> É só o frete / pedágio dessa compra (sem quantidade)</label>'+
+        (p.frete||CLE.lote?'':'<label class="f">Quantidade comprada'+(p.mat?' ('+esc(m[2])+')':'')+(multi?'':' — da nota inteira')+'</label><input id="'+id+'qtd" inputmode="decimal" value="'+(p.qtd!=null&&p.qtd!==''?fmtV(+p.qtd).replace(/,00$/,''):'')+'" oninput="clsLer();clsTxt()">');
+    }
+    else if(p.d==='diesel') h+='<label class="f">Litros comprados (nota inteira)</label><input id="'+id+'litros" inputmode="decimal" value="'+(p.litros?fmtV(+p.litros).replace(/,00$/,''):'')+'" oninput="clsLer();clsTxt()">';
+    else if(p.d==='frota'){ const eq=clsEquips();
+      h+='<div class="g2"><div><label class="f">Equipamento (cadastro do FROTA)</label>'+(eq.length?'<select id="'+id+'equip">'+clsOpts(eq.map(f=>[f.id, f.id+(f.modelo?' — '+f.modelo:'')]), p.equip||'', '— escolha —')+'</select>':'<input id="'+id+'equip" value="'+esc(p.equip||'')+'" placeholder="ID do equipamento no FROTA">')+'</div>'+
+        '<div><label class="f">Tipo</label><select id="'+id+'sub">'+clsOpts(CLS_FROTA_SUB, p.sub||'')+'</select></div></div>'; }
+    else if(p.d==='mo') h+='<label class="f">Tipo</label><select id="'+id+'sub">'+clsOpts(CLS_MO_SUB, p.sub||'')+'</select>';
+    else if(p.d==='imposto') h+='<label class="f">Qual</label><select id="'+id+'sub">'+clsOpts(CLS_IMP_SUB, p.sub||'')+'</select>';
+    else if(p.d==='ignorar') h+='<label class="f">Por quê</label><select id="'+id+'sub">'+clsOpts(CLS_IGN_SUB, p.sub||'')+'</select>';
+    else if(p.d==='imob') h+='<label class="f">O quê (máquina, obra…)</label><input id="'+id+'obs" value="'+esc(p.obs||'')+'">';
+    if(multi && !CLE.lote) h+='<label class="f">Valor desta parte (R$)</label><input id="'+id+'v" inputmode="decimal" value="'+(p.v?fmtV(p.v):'')+'" oninput="clsLer();CLE.partes.forEach(x=>x.auto=false);clsTxt()">';
+    h+='<div class="clsdest" id="'+id+'txt"></div></div>';
+  });
+  if(!CLE.lote) h+='<div class="acts" style="margin-top:6px;align-items:center"><button class="btn sm sec" onclick="clsLer();clsDividir()">+ dividir: parte desta nota vai para outro lugar</button>'+hq('cls_dividir')+'</div>';
+  h+='<div class="mut" id="cls-soma"></div>';
+  box.innerHTML=h; clsTxt();
+}
+function clsDividir(){
+  if(CLE.partes.length===1) CLE.partes[0].v=CLE.total;
+  const usado=CLE.partes.reduce((s,p)=>s+(+p.v||0),0);
+  CLE.partes.push({d:'', v:_r2(Math.max(0,CLE.total-usado))});
+  if(CLE.partes.length===2 && CLE.partes[1].v===0){ CLE.partes[0].v=_r2(CLE.total/2); CLE.partes[1].v=_r2(CLE.total-CLE.partes[0].v); }
+  clsRender();
+}
+function clsLer(){
+  if(!CLE) return;
+  if($('cls-comp')) CLE.comp=$('cls-comp').value;
+  if($('cls-det')) CLE.det=$('cls-det').value;
+  CLE.partes.forEach((p,i)=>{
+    const g=f=>$('cls-'+i+'-'+f);
+    if(g('d')){ const nd=g('d').value; if(nd!==p.d){ const v=p.v; Object.keys(p).forEach(k=>delete p[k]); p.v=v; } p.d=nd; }
+    if(g('it')&&g('it').value){ const [c,n]=g('it').value.split('||'); p.cat=c; p.item=n; } else if(g('it')){ p.cat=''; p.item=''; }
+    if(g('setor')) p.setor=g('setor').value;
+    if(g('mat')) p.mat=g('mat').value;
+    if(g('frete')) p.frete=g('frete').checked;
+    if(g('qtd')) p.qtd=parseNum(g('qtd').value)||'';
+    if(g('litros')) p.litros=parseNum(g('litros').value)||'';
+    if(g('equip')) p.equip=g('equip').value.trim();
+    if(g('sub')) p.sub=g('sub').value;
+    if(g('obs')) p.obs=g('obs').value.trim();
+    if(g('v')) p.v=parseNum(g('v').value);
+  });
+}
+function clsTotalAtual(){ if(CLE.totalFn){ const t=CLE.totalFn(); if(t>0) CLE.total=t; } return CLE.total; }
+function clsTxt(){
+  if(!CLE) return; const tot=clsTotalAtual(), multi=CLE.partes.length>1;
+  if(multi) CLE.partes.forEach((p,i)=>{ if(p.auto && p.f!=null){ p.v=_r2((+p.f||0)*tot); const el=$('cls-'+i+'-v'); if(el && document.activeElement!==el) el.value=p.v?fmtV(p.v):''; } });
+  CLE.partes.forEach((p,i)=>{ const el=$('cls-'+i+'-txt'); if(!el) return; const v=multi?(+p.v||0):tot;
+    el.innerHTML=p.d?'→ '+clsDestTxt(p,{comp:CLE.comp, valor:v}):''; });
+  const el=$('cls-soma'); if(!el) return;
+  if(CLE.lote){ el.innerHTML=''; return; }
+  if(multi){ const s=_r2(CLE.partes.reduce((a,p)=>a+(+p.v||0),0)); el.innerHTML='Soma das partes '+fmtR(s)+' de '+fmtR(tot)+(Math.abs(s-tot)>0.05?' — <b style="color:var(--warn)">falta '+fmtR(tot-s)+'</b>':' ✓'); }
+  else el.innerHTML=CLE.n>1?'Vale para as '+CLE.n+' parcelas desta nota ('+fmtR(tot)+').':'';
+}
+// monta o objeto cls a gravar (ou null se nada escolhido). Valida; devolve {erro} se inválido.
+function clsMontar(){
+  clsLer(); const tot=clsTotalAtual();
+  const ps=CLE.partes.filter(p=>p.d);
+  if(!ps.length) return {cls:null};
+  const multi=ps.length>1;
+  if(multi){ const s=_r2(ps.reduce((a,p)=>a+(+p.v||0),0)); if(Math.abs(s-tot)>0.05) return {erro:'A soma das partes ('+fmtR(s)+') tem que dar o total da nota ('+fmtR(tot)+').'}; }
+  for(const p of ps){
+    if((p.d==='admin'||p.d==='geral')&&!p.item) return {erro:'Escolha o item ('+CLS_DEST[p.d].n+').'};
+    if(p.d==='maquina'&&!p.setor) return {erro:'Escolha a máquina / setor.'};
+    if(p.d==='mp'&&!p.mat) return {erro:'Escolha o material.'};
+    if(p.d==='frota'&&!p.equip) return {erro:'Escolha o equipamento do FROTA.'};
+    if(!CLE.lote && p.d==='diesel'&&!(+p.litros>0)) return {erro:'Informe os litros de diesel da nota.'};
+    if(!CLE.lote && p.d==='mp'&&!p.frete&&!(+p.qtd>0)) return {erro:'Informe a quantidade comprada de '+clsMatInfo(p.mat)[1]+' ('+clsMatInfo(p.mat)[2]+'). Se for só frete, marque a opção de frete.'};
+  }
+  const partes=ps.map(p=>{ const o={}; Object.keys(p).forEach(k=>{ if(k!=='v' && k!=='auto' && p[k]!=='' && p[k]!=null && p[k]!==false) o[k]=p[k]; });
+    o.f=multi? Math.round((+p.v||0)/tot*1e6)/1e6 : 1; if(o.d==='mp'&&o.mat) o.un=clsMatInfo(o.mat)[2]; return o; });
+  return {cls:{comp:CLE.comp||hoje(), det:(CLE.det||'').trim(), partes, tot:_r2(tot), em:Date.now()}};
+}
+// grava a classificação em todas as parcelas da nota, memoriza e envia ao FROTA
+function clsGravarNota(key, cls, extra){
+  const recs=notaRecs(key); if(!recs.length) return;
+  const tot=_r2(recs.reduce((s,x)=>s+(+x.valor||0),0));
+  const lote={}; recs.forEach(r=>{ const o=Object.assign({}, r, extra||{}); if(cls) o.cls=Object.assign({}, cls, {tot}); else delete o.cls; lote[r.id]=o; });
+  salvarLote('fin', lote);
+  if(cls) clsMemorizar(recs[0], cls);
+  clsSincFrota(key);
+}
+function clsMemorizar(l, cls){
+  const k=clsMemKey(l); if(!k||!cls) return;
+  const partes=arr(cls.partes).map(p=>{ const o=Object.assign({}, p); delete o.qtd; delete o.litros; return o; });
+  salvar('classmem', k.replace(/[.#$/\[\]]/g,'_'), {partes, det:cls.det||'', em:Date.now(), de:l.pessoa||l.descricao||''});
+}
+
+// ----- FROTA: diesel e ordens de serviço gravados direto nas coleções do FROTA -----
+function _hashKey(s){ let h=5381; s=String(s); for(let i=0;i<s.length;i++) h=((h<<5)+h+s.charCodeAt(i))|0; return (h>>>0).toString(36); }
+function rootSet(path, obj){
+  const [c,k]=path.split('/');
+  if(DEMO){ const o=JSON.parse(localStorage.getItem('demo_root_'+c)||'{}'); if(obj==null) delete o[k]; else o[k]=obj; localStorage.setItem('demo_root_'+c, JSON.stringify(o)); EXT[c]=o; return; }
+  if(!EXT[c]) EXT[c]={}; if(obj==null) delete EXT[c][k]; else EXT[c][k]=obj;
+  (obj==null?fb.remove(fb.ref(db,path)):fb.set(fb.ref(db,path), obj)).catch(e=>alert('Erro ao enviar para o FROTA ('+c+'): '+e.message));
+}
+function clsSincFrota(key){
+  if(!key) return;
+  const recs=notaRecs(key).filter(r=>r.cls);
+  const h='gst'+_hashKey(key)+'p', want={os:{}, diesel:{}};
+  if(recs.length){
+    const c=recs[0].cls, comp=(c.comp||'').slice(0,10), r0=recs[0];
+    if(comp && comp.slice(0,7)>=CORTE_MOTOR){
+      arr(c.partes).forEach((p,i)=>{
+        const val=_r2(recs.reduce((s,r)=>s+(+r.valor||0)*(+((arr(r.cls.partes)[i]||{}).f)||0),0));
+        const desc=(c.det||r0.descricao||'').replace(/ \(\d+\/\d+\)$/,'');
+        if(p.d==='frota'&&p.equip) want.os[h+i]={equip:p.equip, data:comp, mecanica:r0.pessoa||'', valor:val, desc:(p.sub?p.sub+' — ':'')+desc+(r0.nota?' · NF '+r0.nota:''), origem:'gestao', gestaoRef:key, nota:r0.nota||'', pdfUrl:null, pdfNome:null};
+        if(p.d==='diesel'&&+p.litros>0) want.diesel[h+i]={data:comp, litros:+p.litros, valor:val, precoPorLitro:Math.round(val/(+p.litros)*10000)/10000, obs:'Gestão · '+(r0.pessoa||'')+(r0.nota?' · NF '+r0.nota:''), origem:'gestao', gestaoRef:key};
+      });
+    }
+  }
+  ['os','diesel'].forEach(col=>{
+    const atual=EXT[col]||{};
+    for(let i=0;i<12;i++){ const k=h+i, w=want[col][k], a=atual[k];
+      if(w){ w.criadoEm=(a&&a.criadoEm)||new Date().toISOString(); const sem=o=>JSON.stringify(Object.assign({}, o, {criadoEm:0}));
+        if(!a || sem(a)!==sem(w)) rootSet(col+'/'+k, w); }
+      else if(a) rootSet(col+'/'+k, null);
+    }
+  });
+}
+function excluirFin(id){
+  const l=S.fin[id]; const key=l&&l.tipo==='pagar'?notaKey(l):'';
+  excluir('fin', id);
+  if(key) clsSincFrota(key);
+}
+
+// ----- classificar em lote (seleção) -----
+function abrirClsLote(fonte){
+  const ids=[...((fonte==='cls'?UI.clsSel:UI.sel)||[])].filter(i=>S.fin[i]&&S.fin[i].tipo==='pagar');
+  if(!ids.length) return;
+  const keys=Array.from(new Set(ids.map(i=>notaKey(S.fin[i]))));
+  CLE={total:0, comp:'', det:'', partes:[{d:''}], n:1, lote:true, keys, fonte};
+  abrirModal('<h2>Classificar '+keys.length+' nota(s)'+hq('cls_lote')+'<button class="ico x" onclick="fecharModal()">✕</button></h2>'+
+    '<div class="mut">Todas vão para o mesmo destino, cada uma com a sua data e o seu valor. Para dividir uma nota em vários destinos, ou informar quantidade/litros, abra a nota sozinha.</div>'+
+    '<div class="clsbox"><div id="cls-partes"></div></div>'+
+    '<label class="f">O que é (opcional — vale para as notas sem descrição)</label><input id="cls-det-lote">'+
+    '<div class="mfoot"><button class="btn" onclick="clsLoteSalvar()">Classificar</button><button class="btn sec" onclick="fecharModal()">Cancelar</button></div>');
+  clsRender();
+}
+function clsLoteSalvar(){
+  const r=clsMontar(); if(r.erro){ alert(r.erro); return; } if(!r.cls){ alert('Escolha o destino.'); return; }
+  const det=($('cls-det-lote')||{}).value||'';
+  const p=r.cls.partes[0];
+  if(p.d==='mp'&&!p.frete && !confirm('Matéria-prima sem quantidade: o valor entra, mas o motor só consegue tirar o preço por '+(p.un||'unidade')+' das notas que têm quantidade. Abra cada nota depois para informar. Continuar?')) return;
+  CLE.keys.forEach(k=>{ const recs=notaRecs(k); if(!recs.length) return; const ant=recs[0].cls||{};
+    clsGravarNota(k, {comp:ant.comp||clsCompDefault(recs), det:ant.det||det.trim(), partes:r.cls.partes, em:Date.now()}); });
+  fecharModal(); if(CLE.fonte==='cls'){ UI.clsSel=new Set(); render(); } else selSair();
+}
+function clsSelToggle(id, ev){ if(ev) ev.stopPropagation(); UI.clsSel=UI.clsSel||new Set(); UI.clsSel.has(id)?UI.clsSel.delete(id):UI.clsSel.add(id); render(); }
+// aplica a classificação memorizada (do mesmo fornecedor) nas notas ainda sem classificação
+function clsSugestoes(){
+  const vistos=new Set(), out=[];
+  finLista().filter(clsPrecisa).forEach(l=>{ const k=notaKey(l); if(vistos.has(k)) return; vistos.add(k); const m=clsMem(l);
+    if(m && arr(m.partes).length && !arr(m.partes).some(p=>(p.d==='mp'&&!p.frete)||p.d==='diesel')) out.push([k,m,l]); });
+  return out;
+}
+function clsAplicarSugestoes(){
+  const L=clsSugestoes(); if(!L.length) return;
+  if(!confirm('Classificar '+L.length+' nota(s) igual à última classificação do mesmo fornecedor / conta fixa?')) return;
+  L.forEach(([k,m])=>{ const recs=notaRecs(k); clsGravarNota(k, {comp:clsCompDefault(recs), det:m.det||'', partes:arr(m.partes), em:Date.now()}); });
+}
+// classificação automática das contas fixas (salário, encargo, imposto) e das que têm memória
+function clsAutoFixa(l){
+  const c=l.categoria;
+  if(c==='Salários') return {comp:l.competencia+'-01', det:l.descricao||'', partes:[{d:'mo', sub:'Salários', f:1}]};
+  if(c==='Encargos') return {comp:l.competencia+'-01', det:l.descricao||'', partes:[{d:'mo', sub:'Encargos (INSS / FGTS)', f:1}]};
+  if(c==='Impostos') return {comp:l.competencia+'-01', det:l.descricao||'', partes:[{d:'imposto', sub:'Outros impostos', f:1}]};
+  const m=clsMem(l); if(m && arr(m.partes).length && !arr(m.partes).some(p=>(p.d==='mp'&&!p.frete)||p.d==='diesel')) return {comp:l.competencia+'-01', det:m.det||l.descricao||'', partes:arr(m.partes)};
+  return null;
+}
+
+// ----- resumo por destino (mês de competência) -----
+function clsResumo(ym){
+  const R={mp:{}, maquina:{}, geral:{}, energia:0, admin:{}, diesel:{L:0,v:0}, frota:{}, mo:{}, imposto:{}, imob:0, revenda:0, ignorar:0, semCls:0, semClsN:0, total:0, notas:{}};
+  finLista().filter(l=>l.tipo==='pagar').forEach(l=>{
+    const comp=clsComp(l).slice(0,7); if(comp!==ym) return;
+    const v=+l.valor||0; R.total+=v;
+    const ps=clsPartes(l); if(!ps.length){ R.semCls+=v; R.notas[notaKey(l)]=1; return; }
+    const tot=+(l.cls.tot)||v, esc_=v/(tot||1);
+    ps.forEach(p=>{ const pv=v*(+p.f||0);
+      if(p.d==='mp'){ const k=p.mat; const o=R.mp[k]=R.mp[k]||{v:0,q:0,frete:0,un:p.un||clsMatInfo(k)[2]}; o.v+=pv; if(p.frete) o.frete+=pv; else o.q+=(+p.qtd||0)*esc_; }
+      else if(p.d==='maquina') R.maquina[p.setor]=(R.maquina[p.setor]||0)+pv;
+      else if(p.d==='geral'){ const k=p.cat+' › '+p.item; R.geral[k]=(R.geral[k]||0)+pv; }
+      else if(p.d==='energia') R.energia+=pv;
+      else if(p.d==='admin'){ const k=p.cat+' › '+p.item; R.admin[k]=(R.admin[k]||0)+pv; }
+      else if(p.d==='diesel'){ R.diesel.v+=pv; R.diesel.L+=(+p.litros||0)*esc_; }
+      else if(p.d==='frota'){ const k=clsEquipNome(p.equip); R.frota[k]=(R.frota[k]||0)+pv; }
+      else if(p.d==='mo'){ R.mo[p.sub||'Pessoal']=(R.mo[p.sub||'Pessoal']||0)+pv; }
+      else if(p.d==='imposto'){ R.imposto[p.sub||'Impostos']=(R.imposto[p.sub||'Impostos']||0)+pv; }
+      else if(p.d==='imob') R.imob+=pv; else if(p.d==='revenda') R.revenda+=pv; else if(p.d==='ignorar') R.ignorar+=pv;
+    });
+  });
+  R.semClsN=Object.keys(R.notas).length;
+  return R;
+}
+function vClass(){
+  const ym=UI.clsMes||hoje().slice(0,7);
+  const pend=[], vistos=new Set();
+  finLista().filter(l=>l.tipo==='pagar' && !l.substituido && !clsPartes(l).length && (UI.clsAntes || clsComp(l).slice(0,7)>=CORTE_MOTOR)).sort((a,b)=>clsComp(a).localeCompare(clsComp(b))).forEach(l=>{ const k=notaKey(l); if(vistos.has(k)) return; vistos.add(k); pend.push(l); });
+  const sug=clsSugestoes();
+  let h='<div class="infobox">Cada conta a pagar diz <b>o que é</b> e <b>para onde vai</b>. A partir de <b>janeiro de 2027</b> o motor de custos lê daqui o administrativo, os custos diretos das máquinas, os gastos gerais, a energia e o preço da matéria-prima; o FROTA recebe daqui o diesel e as manutenções. Mão de obra e impostos ficam só registrados (o motor já calcula). '+hq('cls')+'</div>';
+  h+='<div class="card"><h3>A classificar<span class="r">'+pend.length+' nota(s)</span></h3>'+
+    '<label class="f" style="margin:0 0 6px"><input type="checkbox" style="width:auto" '+(UI.clsAntes?'checked':'')+' onchange="setUI(\'clsAntes\',this.checked)"> mostrar também as anteriores a 01/2027</label>'+
+    '<div class="acts" style="align-items:center">'+(sug.length?'<button class="btn sm" onclick="clsAplicarSugestoes()">Classificar '+sug.length+' igual ao fornecedor</button>':'')+
+    ((UI.clsSel&&[...UI.clsSel].filter(i=>S.fin[i]&&!clsPartes(S.fin[i]).length).length)?'<button class="btn sm sec" onclick="abrirClsLote(\'cls\')">Classificar as '+[...UI.clsSel].filter(i=>S.fin[i]&&!clsPartes(S.fin[i]).length).length+' marcadas</button>':'<span class="mut">marque ☐ várias para classificar juntas</span>')+hq('cls_mem')+'</div>'+
+    (pend.length?pend.slice(0,60).map(l=>{ const recs=notaRecs(notaKey(l)); const tot=recs.reduce((s,x)=>s+(+x.valor||0),0);
+      const mk=UI.clsSel&&UI.clsSel.has(l.id);
+      return '<div class="item'+(mk?' selon':'')+'" onclick="abrirFin(\''+l.id+'\')"><div class="chk" onclick="clsSelToggle(\''+l.id+'\',event)">'+(mk?'✓':'')+'</div><div class="grow"><div class="t">'+esc((l.descricao||'(sem descrição)').replace(/ \(\d+\/\d+\)$/,''))+'</div><div class="s">'+esc(l.pessoa||'')+(l.nota?' · NF '+esc(l.nota):'')+' · '+fmtD(clsComp(l))+(recs.length>1?' · '+recs.length+' parcelas':'')+(clsMem(l)?' · <span class="tag nota">tem sugestão</span>':'')+'</div></div><div class="v neg">'+fmtR(tot)+'</div></div>'; }).join('')+(pend.length>60?'<div class="mut">… e mais '+(pend.length-60)+'</div>':''):'<div class="empty">Tudo classificado ✓</div>')+'</div>';
+  const R=clsResumo(ym);
+  h+='<div class="card"><div class="wk" style="margin-bottom:6px"><button class="btn sm sec" onclick="setUI(\'clsMes\',addMesYM(UI.clsMes||hoje().slice(0,7),-1))">◀</button><b>'+mesNome(ym)+'</b><button class="btn sm sec" onclick="setUI(\'clsMes\',addMesYM(UI.clsMes||hoje().slice(0,7),1))">▶</button></div>'+
+    '<div class="mut">Pela data da nota (competência), não pelo vencimento.'+(ym<CORTE_MOTOR?' <b>Mês antes de 01/2027: o motor e o FROTA ainda não leem daqui.</b>':'')+'</div>'+
+    '<div class="tot"><div><small>Notas do mês</small><b>'+fmtR(R.total)+'</b></div><div><small>Sem classificar</small><b class="'+(R.semCls?'neg':'')+'">'+fmtR(R.semCls)+'</b></div></div>'+
+    '<div class="acts"><button class="btn sm sec" onclick="pdfClass(\''+ym+'\')">⎙ Relatório do mês (PDF)</button></div></div>';
+  h+=clsResumoHTML(R, false);
+  return h;
+}
+function clsResumoHTML(R, pdf){
+  const lin=(t,v,x)=>pdf?'<tr><td>'+esc(t)+'</td><td>'+(x||'')+'</td><td class="r">'+fmtR(v)+'</td></tr>':'<div class="kv">'+esc(t)+(x?' <span class="mut">'+x+'</span>':'')+'<b>'+fmtR(v)+'</b></div>';
+  const bloco=(tit,dest,linhas,tot)=>{ if(!linhas.length) return ''; return pdf?'<div class="sec">'+tit+' — '+fmtR(tot)+'</div><div class="sm">'+dest+'</div><table class="rl"><tbody>'+linhas.join('')+'</tbody></table>':'<div class="card"><h3>'+tit+'<span class="r">'+fmtR(tot)+'</span></h3><div class="mut" style="margin-bottom:6px">'+dest+'</div>'+linhas.join('')+'</div>'; };
+  const soma=o=>Object.values(o).reduce((a,b)=>a+b,0), ord=o=>Object.keys(o).sort((a,b)=>o[b]-o[a]);
+  let h='';
+  const mpL=Object.keys(R.mp).map(k=>{ const o=R.mp[k], m=clsMatInfo(k); return lin(m[1], o.v, (o.q?fmtN(Math.round(o.q*100)/100)+' '+esc(o.un)+' · '+fmtR(o.v/o.q)+'/'+esc(o.un):'sem quantidade')+(o.frete?' · frete '+fmtR(o.frete):'')); });
+  h+=bloco('🧱 Matéria-prima','→ motor › Matéria-prima: preço de compra do mês (total ÷ quantidade)', mpL, Object.values(R.mp).reduce((a,o)=>a+o.v,0));
+  h+=bloco('⚙️ Custo direto por máquina','→ motor › Custo de máquina › Custos diretos', ord(R.maquina).map(k=>lin(k,R.maquina[k])), soma(R.maquina));
+  h+=bloco('🏭 Gastos gerais','→ motor › Custo de máquina › Gastos gerais (rateado)', ord(R.geral).map(k=>lin(k,R.geral[k])), soma(R.geral));
+  if(R.energia) h+=bloco('⚡ Energia','→ motor › Custo de máquina › Energia', [lin('Conta de luz',R.energia)], R.energia);
+  h+=bloco('🏢 Administrativo','→ motor › Administrativo › Despesas do mês', ord(R.admin).map(k=>lin(k,R.admin[k])), soma(R.admin));
+  const frL=(R.diesel.v?[lin('Diesel', R.diesel.v, (R.diesel.L?fmtN(Math.round(R.diesel.L))+' L · '+fmtR(R.diesel.v/R.diesel.L)+'/L':''))]:[]).concat(ord(R.frota).map(k=>lin(k,R.frota[k],'manutenção')));
+  h+=bloco('🚚 Frota','→ FROTA (compras de diesel e ordens de serviço) → motor', frL, R.diesel.v+soma(R.frota));
+  const inf=[].concat(ord(R.mo).map(k=>lin('M.O. · '+k,R.mo[k])), ord(R.imposto).map(k=>lin('Imposto · '+k,R.imposto[k])), R.imob?[lin('Investimento / obra',R.imob)]:[], R.revenda?[lin('Revenda',R.revenda)]:[], R.ignorar?[lin('Não é custo',R.ignorar)]:[]);
+  h+=bloco('📋 Só registro','não entra no custo do motor (já calculado lá, ou não é custo)', inf, soma(R.mo)+soma(R.imposto)+R.imob+R.revenda+R.ignorar);
+  return h;
+}
+function pdfClass(ym){
+  const R=clsResumo(ym);
+  let h=cabecalho('CLASSIFICAÇÃO DAS NOTAS', mesNome(ym), [['Notas do mês',fmtR(R.total)],['Sem classificar',fmtR(R.semCls)]]);
+  h+=clsResumoHTML(R, true);
+  const L=finLista().filter(l=>l.tipo==='pagar'&&clsComp(l).slice(0,7)===ym).sort((a,b)=>clsComp(a).localeCompare(clsComp(b)));
+  h+='<div class="sec">Notas do mês</div><table class="rl"><thead><tr><th>Data</th><th>Fornecedor</th><th>O que é</th><th>Para onde vai</th><th class="r">Valor</th></tr></thead><tbody>'+
+    L.map(l=>'<tr><td>'+fmtD(clsComp(l))+'</td><td>'+esc(l.pessoa||'')+(l.nota?'<br><span class="sm">NF '+esc(l.nota)+'</span>':'')+'</td><td>'+esc((l.cls&&l.cls.det)||l.descricao||'')+'</td><td>'+(clsPartes(l).length?clsPartes(l).map(p=>esc(clsCurto(p))).join('<br>'):'<b class="neg">a classificar</b>')+'</td><td class="r">'+fmtR(l.valor)+'</td></tr>').join('')+'</tbody></table>';
+  abrirImpressao('Classificação '+ym, h+rodape());
 }
 
 // ---------- boot ----------
