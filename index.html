@@ -214,7 +214,7 @@ body.arrastando{user-select:none;-webkit-user-select:none;overflow-anchor:none}
 // Firebase: mesmo projeto do FROTA e do motor (gestao-de-frota-pedroni),
 // dados no ramo /gestao. Lê do motor: custos/mp/produtos e custos/mo/prodReal.
 // =====================================================================
-const VERSAO = 'v20';
+const VERSAO = 'v21';
 const firebaseConfig = {
   apiKey: "AIzaSyBqX8iLAtPTPHMIIHEBg3sGsDPVdHKq24U",
   authDomain: "gestao-de-frota-pedroni.firebaseapp.com",
@@ -1618,12 +1618,12 @@ function vFixas(){
   let h='<div class="infobox">Salários, encargos e guias de impostos que se repetem todo mês. Cadastre uma vez e, a cada mês, toque em <b>Gerar contas do mês</b>: elas entram como <b>a pagar</b>, com o valor previsto — ajuste o valor real quando chegar a guia.</div>';
   h+='<div class="acts" style="align-items:center"><button class="btn" onclick="abrirFixa()">+ Conta fixa</button>'+(L.length?'':'<button class="btn sec" onclick="sugerirFixas()">Usar sugestões</button>')+hq('fin_fixas')+'</div>';
   h+='<div class="card"><div class="wk" style="margin-bottom:6px"><button class="btn sm sec" onclick="setUI(\'fixMes\',addMesYM(UI.fixMes||hoje().slice(0,7),-1))">◀</button><b>'+mesNome(ym)+'</b><button class="btn sm sec" onclick="setUI(\'fixMes\',addMesYM(UI.fixMes||hoje().slice(0,7),1))">▶</button></div>'+
-    '<div class="mut" style="margin-bottom:8px">'+gerados.length+' de '+L.filter(f=>f.ativo!==false).length+' conta(s) fixa(s) já lançada(s) neste mês.</div>'+
+    '<div class="mut" style="margin-bottom:8px">'+gerados.length+' de '+L.length+' conta(s) fixa(s) já lançada(s) neste mês.</div>'+
     '<button class="btn ok" onclick="gerarFixas(\''+ym+'\')">Gerar contas de '+mesNome(ym)+'</button></div>';
   let g=null, tot=0;
-  h+='<div class="card">'+(L.length?L.map(f=>{ let x=''; if(f.categoria!==g){ g=f.categoria; x+='<div class="grp">'+esc(g)+'</div>'; } if(f.ativo!==false) tot+=+f.valor||0;
+  h+='<div class="card">'+(L.length?L.map(f=>{ let x=''; if(f.categoria!==g){ g=f.categoria; x+='<div class="grp">'+esc(g)+'</div>'; } tot+=+f.valor||0;
     const ja=gerados.find(l=>l.fixa===f.id);
-    return x+'<div class="item" onclick="abrirFixa(\''+f.id+'\')"><div class="grow"><div class="t">'+esc(f.nome)+(f.ativo===false?' <span class="tag ab">pausada</span>':'')+'</div><div class="s">todo dia '+f.dia+(f.forma?' · '+esc(f.forma):'')+(ja?' · <span class="tag pago">lançada em '+mesNome(ym).split(' ')[0]+'</span>':'')+'</div></div><div class="v neg">'+(f.valor?fmtR(f.valor):'<span class="mut">sem valor</span>')+'</div></div>'; }).join('')+
+    return x+'<div class="item" onclick="abrirFixa(\''+f.id+'\')"><div class="grow"><div class="t">'+esc(f.nome)+'</div><div class="s">todo dia '+f.dia+(f.forma?' · '+esc(f.forma):'')+(ja?' · <span class="tag pago">lançada em '+mesNome(ym).split(' ')[0]+'</span>':'')+'</div></div><div class="v neg">'+(f.valor?fmtR(f.valor):'<span class="mut">sem valor</span>')+'</div></div>'; }).join('')+
     '<div class="kv" style="margin-top:8px;font-size:14px">Total previsto por mês<b class="neg">'+fmtR(tot)+'</b></div>':'<div class="empty">Nenhuma conta fixa. Toque em "Usar sugestões" para começar com salários, FGTS, INSS, impostos etc.</div>')+'</div>';
   return h;
 }
@@ -1641,18 +1641,17 @@ function abrirFixa(id){
     '<div><label class="f">Dia do vencimento</label><input id="fx-dia" inputmode="numeric" value="'+(FX.dia||'')+'"></div></div>'+
     '<div class="g2"><div><label class="f">Valor previsto (R$)</label><input id="fx-val" inputmode="decimal" value="'+(FX.valor?fmtV(FX.valor):'')+'"></div>'+
     '<div><label class="f">Forma</label><select id="fx-forma">'+['Boleto','Transferência','PIX','Dinheiro','Débito automático'].map(f=>'<option'+(FX.forma===f?' selected':'')+'>'+f+'</option>').join('')+'</select></div></div>'+
-    '<label class="f"><input type="checkbox" id="fx-ativo" style="width:auto" '+(FX.ativo!==false?'checked':'')+'> Ativa (entra ao gerar as contas do mês)</label>'+
     '<div class="mfoot"><button class="btn" onclick="salvarFixa()">Salvar</button><button class="btn sec" onclick="fecharModal()">Cancelar</button>'+(id?'<button class="btn bad" style="margin-left:auto" onclick="if(confirm(\'Excluir esta conta fixa? (o que já foi lançado no financeiro continua)\')){excluir(\'fixas\',FX.id);fecharModal()}">Excluir</button>':'')+'</div>');
 }
 function salvarFixa(){
   const nome=$('fx-nome').value.trim(); if(!nome){ alert('Dê um nome.'); return; }
   const dia=Math.min(31,Math.max(1,parseInt($('fx-dia').value)||1));
   const id=FX.id||('fx'+uid());
-  salvar('fixas', id, Object.assign({}, FX, {id, nome, categoria:$('fx-cat').value, dia, valor:parseNum($('fx-val').value), forma:$('fx-forma').value, ativo:$('fx-ativo').checked}));
+  salvar('fixas', id, Object.assign({}, FX, {id, nome, categoria:$('fx-cat').value, dia, valor:parseNum($('fx-val').value), forma:$('fx-forma').value, ativo:true}));
   fecharModal();
 }
 function gerarFixas(ym){
-  const L=Object.values(S.fixas||{}).filter(f=>f&&f.ativo!==false);
+  const L=Object.values(S.fixas||{}).filter(Boolean);
   const ja=new Set(finLista().filter(l=>l.fixa&&l.competencia===ym).map(l=>l.fixa));
   const novos=L.filter(f=>!ja.has(f.id));
   if(!novos.length){ alert('Todas as contas fixas de '+mesNome(ym)+' já estão lançadas.'); return; }
